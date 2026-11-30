@@ -16,9 +16,9 @@ Banks need to catch fraud without declining too many legitimate purchases. Misse
 
 ## Status
 
-- **Baseline checkpoint (done):** logistic repairs only, CV fold metrics — see `baseline.txt`, `baseline.py` / `baseline.ipynb`.
-- **Beyond baseline (done for early draft):** LR + HistGB × five unstacked strategies; test scored once; paired stratified bootstrap ($B=1000$); calibration plots — see `experiments_draft.py` and `results/`.
-- **Paper early draft:** NeurIPS-style LaTeX in [`paper/`](paper/).
+- **Baseline checkpoint (done):** logistic repairs only — see `baseline.txt`, `baseline.py` / `baseline.ipynb`.
+- **Analysis-complete experiments (done):** OOF thresholds, CV-selected repairs, paired bootstrap differences, expanded HistGB grid, rescored test — `experiments_draft.py` → `results/`.
+- **Paper:** official NeurIPS 2026 style in [`paper/draft.pdf`](paper/draft.pdf).
 
 ## Setup
 

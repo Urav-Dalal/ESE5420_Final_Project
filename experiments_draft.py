@@ -1,17 +1,18 @@
 """
-ESE 5420 — beyond-baseline draft experiments.
+ESE 5420 — analysis-complete experiments (feedback fixes).
 
-Extends the locked baseline protocol:
-  dedup -> Time_of_day -> stratified 80/20 (seed 42) -> tune on train CV
-  -> refit on full train -> score test once -> paired stratified bootstrap.
-
-Models: LogisticRegression, HistGradientBoostingClassifier
-Strategies (unstacked): no repair @0.5, formula tau*, CV-chosen tau,
-  class_weight='balanced' @0.5, random 1:1 undersampling @0.5.
+Fixes vs early draft:
+  - CV-chosen thresholds selected on out-of-fold predictions (not in-sample).
+  - Per-model best repair chosen by mean CV cost, then that single pick is
+    reported on the held-out test set (no test-set model selection).
+  - Expanded HistGB grid to address weak no-repair AP.
+  - Paired bootstrap differences for headline comparisons.
+  - Test set is rescored under the corrected protocol (stated in the paper).
 
 Writes under results/:
-  draft_results.json, draft_bootstrap.json, draft_test_predictions.npz,
-  table_test_metrics.csv, fig_cost_ap.png, fig_calibration.png
+  draft_results.json, draft_bootstrap.json, table_test_metrics.csv,
+  table_cv_selection.csv, table_paired_diffs.csv,
+  fig_cost_ap.png, fig_calibration.png, fig_paired_diffs.png
 """
 
 from __future__ import annotations
@@ -48,11 +49,12 @@ N_FOLDS = 5
 N_BOOT = 1000
 C_GRID = [0.001, 0.01, 0.1, 1.0, 10.0, 100.0, 1000.0]
 COST_RATIOS = [10, 100]
+# Expanded grid: longer trees + smaller lr for rare-event no-repair HistGB.
 HGB_GRID = [
     {"max_depth": d, "learning_rate": lr, "max_iter": m}
-    for d in (3, 6)
-    for lr in (0.05, 0.1)
-    for m in (100, 200)
+    for d in (3, 6, None)
+    for lr in (0.01, 0.05, 0.1)
+    for m in (200, 400)
 ]
 THRESHOLD_GRID = np.unique(
     np.concatenate(
@@ -72,6 +74,7 @@ STRATEGY_ORDER = [
     "undersample_0.5",
 ]
 MODEL_ORDER = ["logistic_regression", "hist_gradient_boosting"]
+SHORT = {"logistic_regression": "LR", "hist_gradient_boosting": "HistGB"}
 
 
 def expected_cost(y_true, proba, ratio, threshold=0.5, c_fp=1.0):
@@ -92,7 +95,6 @@ def choose_threshold(y_true, proba, ratio, grid=THRESHOLD_GRID):
 
 
 def undersample_indices(y: np.ndarray, random_state: int) -> np.ndarray:
-    """Keep all positives; sample negatives 1:1 without replacement."""
     rng = np.random.RandomState(random_state)
     pos = np.flatnonzero(y == 1)
     neg = np.flatnonzero(y == 0)
@@ -165,7 +167,6 @@ def fit_predict_proba(model_name, params, X_fit, y_fit, X_score, class_weight=No
         X_fit = X_fit.iloc[idx] if hasattr(X_fit, "iloc") else X_fit[idx]
         y_fit = y_fit[idx]
         class_weight = None
-
     if model_name == "logistic_regression":
         model = make_lr(params["C"], class_weight=class_weight)
     else:
@@ -186,16 +187,25 @@ def cv_mean_ap(model_name, params, X, y, class_weight=None, under=False):
     return float(np.mean(aps))
 
 
-def oof_proba(model_name, params, X, y, class_weight=None, under=False):
+def oof_proba_and_fold_costs(model_name, params, X, y, class_weight=None, under=False):
+    """Return OOF probabilities and per-fold costs at threshold 0.5."""
     skf = StratifiedKFold(n_splits=N_FOLDS, shuffle=True, random_state=RANDOM_STATE)
     oof = np.zeros(len(y), dtype=float)
-    for tr, va in skf.split(X, y):
+    fold_rows = []
+    for fold_i, (tr, va) in enumerate(skf.split(X, y)):
         proba, _ = fit_predict_proba(
             model_name, params, X.iloc[tr], y[tr], X.iloc[va],
             class_weight=class_weight, under=under,
         )
         oof[va] = proba
-    return oof
+        row = {
+            "fold": fold_i,
+            "ap": average_precision_score(y[va], proba),
+        }
+        for r in COST_RATIOS:
+            row[f"cost_ratio{r}"] = expected_cost(y[va], proba, r, 0.5)
+        fold_rows.append(row)
+    return oof, pd.DataFrame(fold_rows)
 
 
 def tune_lr(X, y, class_weight=None, under=False, label=""):
@@ -215,7 +225,7 @@ def tune_lr(X, y, class_weight=None, under=False, label=""):
 def tune_hgb(X, y, class_weight=None, under=False, label=""):
     rows = []
     best_params, best_ap = None, -1.0
-    print(f"\nTune HistGB {label}...")
+    print(f"\nTune HistGB {label} ({len(HGB_GRID)} configs)...")
     for params in HGB_GRID:
         ap = cv_mean_ap("hist_gradient_boosting", params, X, y, class_weight, under)
         row = {**params, "mean_ap": ap}
@@ -230,31 +240,28 @@ def tune_hgb(X, y, class_weight=None, under=False, label=""):
     return best_params, rows
 
 
-def metrics_at_threshold(y, proba, threshold, ratios=COST_RATIOS):
-    out = {
-        "ap": float(average_precision_score(y, proba)),
-        "precision": float(
-            precision_score(y, (proba >= threshold).astype(int), zero_division=0)
-        ),
-        "recall": float(
-            recall_score(y, (proba >= threshold).astype(int), zero_division=0)
-        ),
-        "threshold": float(threshold),
+def summarize_boot(arr):
+    arr = np.asarray(arr, dtype=float)
+    return {
+        "mean": float(arr.mean()),
+        "ci95_lo": float(np.percentile(arr, 2.5)),
+        "ci95_hi": float(np.percentile(arr, 97.5)),
     }
-    for r in ratios:
-        out[f"cost_ratio{r}"] = float(expected_cost(y, proba, r, threshold))
-    return out
 
 
-def paired_stratified_bootstrap(y_test, score_dict, n_boot=N_BOOT, seed=RANDOM_STATE):
-    """score_dict: name -> (proba, threshold_by_ratio_or_scalar).
-
-    threshold can be a float (same for all ratios) or dict {ratio: tau}.
+def paired_bootstrap(y_test, methods, comparisons, n_boot=N_BOOT, seed=RANDOM_STATE):
+    """methods: name -> (proba, thr) where thr is float or {ratio: float}.
+    comparisons: list of (name_a, name_b, ratio_or_'ap', label)
     """
     rng = np.random.RandomState(seed)
     pos = np.flatnonzero(y_test == 1)
     neg = np.flatnonzero(y_test == 0)
-    results = {name: {f"cost_ratio{r}": [] for r in COST_RATIOS} | {"ap": []} for name in score_dict}
+
+    metric_traces = {
+        name: {f"cost_ratio{r}": [] for r in COST_RATIOS} | {"ap": []}
+        for name in methods
+    }
+    diff_traces = {label: [] for _, _, _, label in comparisons}
 
     for _ in range(n_boot):
         idx = np.concatenate(
@@ -264,31 +271,38 @@ def paired_stratified_bootstrap(y_test, score_dict, n_boot=N_BOOT, seed=RANDOM_S
             ]
         )
         y_b = y_test[idx]
-        for name, (proba, thr) in score_dict.items():
+        scored = {}
+        for name, (proba, thr) in methods.items():
             p_b = proba[idx]
-            results[name]["ap"].append(float(average_precision_score(y_b, p_b)))
+            scored[name] = {"ap": float(average_precision_score(y_b, p_b))}
+            metric_traces[name]["ap"].append(scored[name]["ap"])
             for r in COST_RATIOS:
                 t = thr[r] if isinstance(thr, dict) else thr
-                results[name][f"cost_ratio{r}"].append(
-                    float(expected_cost(y_b, p_b, r, t))
+                c = float(expected_cost(y_b, p_b, r, t))
+                scored[name][f"cost_ratio{r}"] = c
+                metric_traces[name][f"cost_ratio{r}"].append(c)
+
+        for a, b, key, label in comparisons:
+            if key == "ap":
+                diff_traces[label].append(scored[a]["ap"] - scored[b]["ap"])
+            else:
+                diff_traces[label].append(
+                    scored[a][f"cost_ratio{key}"] - scored[b][f"cost_ratio{key}"]
                 )
 
-    summary = {}
-    for name, metrics in results.items():
-        summary[name] = {}
-        for key, vals in metrics.items():
-            arr = np.asarray(vals, dtype=float)
-            summary[name][key] = {
-                "mean": float(arr.mean()),
-                "ci95_lo": float(np.percentile(arr, 2.5)),
-                "ci95_hi": float(np.percentile(arr, 97.5)),
-            }
-    return summary
+    boot = {
+        name: {k: summarize_boot(v) for k, v in traces.items()}
+        for name, traces in metric_traces.items()
+    }
+    diffs = {label: summarize_boot(vals) for label, vals in diff_traces.items()}
+    return boot, diffs
 
 
 def reliability_bins(y, proba, n_bins=10):
-    frac_pos, mean_pred = calibration_curve(y, proba, n_bins=n_bins, strategy="quantile")
-    return mean_pred, frac_pos
+    # Uniform bins avoid piling everything near 0 for rare events; use both.
+    frac_q, mean_q = calibration_curve(y, proba, n_bins=n_bins, strategy="quantile")
+    frac_u, mean_u = calibration_curve(y, proba, n_bins=n_bins, strategy="uniform")
+    return (mean_q, frac_q), (mean_u, frac_u)
 
 
 def main():
@@ -312,7 +326,6 @@ def main():
     lr_under_params, lr_under_grid = tune_lr(
         X_train, y_train, under=True, label="undersample"
     )
-
     hgb_none_params, hgb_none_grid = tune_hgb(X_train, y_train, label="no-repair")
     hgb_bal_params, hgb_bal_grid = tune_hgb(
         X_train, y_train, class_weight="balanced", label="balanced"
@@ -321,26 +334,7 @@ def main():
         X_train, y_train, under=True, label="undersample"
     )
 
-    # ---- OOF calibration for no-repair models ----
-    print("\nOOF probabilities for calibration...")
-    oof_lr = oof_proba("logistic_regression", lr_none_params, X_train, y_train)
-    oof_hgb = oof_proba("hist_gradient_boosting", hgb_none_params, X_train, y_train)
-    calib = {
-        "logistic_regression": {
-            "brier": float(brier_score_loss(y_train, oof_lr)),
-            "ap": float(average_precision_score(y_train, oof_lr)),
-        },
-        "hist_gradient_boosting": {
-            "brier": float(brier_score_loss(y_train, oof_hgb)),
-            "ap": float(average_precision_score(y_train, oof_hgb)),
-        },
-    }
-    print(f"  LR Brier={calib['logistic_regression']['brier']:.6f}")
-    print(f"  HGB Brier={calib['hist_gradient_boosting']['brier']:.6f}")
-
-    # ---- refit on full train; score test once ----
-    print("\nRefit on full train and score test once...")
-    configs = {
+    param_map = {
         ("logistic_regression", "base"): (lr_none_params, None, False),
         ("logistic_regression", "balanced"): (lr_bal_params, "balanced", False),
         ("logistic_regression", "undersample"): (lr_under_params, None, True),
@@ -349,102 +343,178 @@ def main():
         ("hist_gradient_boosting", "undersample"): (hgb_under_params, None, True),
     }
 
-    train_proba = {}
-    test_proba = {}
-    for (model_name, kind), (params, cw, under) in configs.items():
+    # ---- OOF predictions for CV costs + OOF threshold selection ----
+    print("\nOOF probabilities (threshold selection + CV costs)...")
+    oof = {}
+    fold_cost_tables = {}
+    for (model_name, kind), (params, cw, under) in param_map.items():
         key = f"{model_name}:{kind}"
-        p_tr, model = fit_predict_proba(
-            model_name, params, X_train, y_train, X_train,
-            class_weight=cw, under=under,
+        oof[key], fold_df = oof_proba_and_fold_costs(
+            model_name, params, X_train, y_train, class_weight=cw, under=under
         )
-        # re-score train without under for threshold selection on full train preds
-        # For undersampled/balanced models, use the fitted model on full X_train
-        p_tr = model.predict_proba(X_train)[:, 1]
-        p_te = model.predict_proba(X_test)[:, 1]
-        train_proba[key] = p_tr
-        test_proba[key] = p_te
-        print(f"  fitted {key}")
+        fold_cost_tables[key] = fold_df
+        print(
+            f"  {key}: OOF AP={average_precision_score(y_train, oof[key]):.4f} "
+            f"mean cost@0.5 r100={fold_df['cost_ratio100'].mean():.5f}"
+        )
 
-    # Build strategy -> (test_proba, threshold spec)
-    methods = {}
-    point_metrics = []
-
+    # OOF-chosen thresholds for base models
+    oof_tau = {}
     for model_name in MODEL_ORDER:
-        base_key = f"{model_name}:base"
-        bal_key = f"{model_name}:balanced"
-        und_key = f"{model_name}:undersample"
+        base = f"{model_name}:base"
+        oof_tau[model_name] = {
+            r: choose_threshold(y_train, oof[base], r) for r in COST_RATIOS
+        }
+        print(f"  OOF tau {model_name}: {oof_tau[model_name]}")
 
-        # no repair
-        name = f"{model_name}/no_repair_0.5"
-        methods[name] = (test_proba[base_key], 0.5)
-        m = metrics_at_threshold(y_test, test_proba[base_key], 0.5)
-        m.update({"model": model_name, "strategy": "no_repair_0.5"})
-        point_metrics.append(m)
-
-        # formula tau* — same scores, ratio-specific thresholds
-        name = f"{model_name}/formula_tau"
-        thr_f = {r: formula_threshold(r) for r in COST_RATIOS}
-        methods[name] = (test_proba[base_key], thr_f)
-        # store per-ratio metrics in long form below
+    # CV cost for every strategy (mean over folds for @0.5 cells;
+    # for threshold cells: cost of OOF scores at OOF/formula tau)
+    cv_rows = []
+    for model_name in MODEL_ORDER:
+        base = f"{model_name}:base"
+        bal = f"{model_name}:balanced"
+        und = f"{model_name}:undersample"
         for r in COST_RATIOS:
-            m = metrics_at_threshold(y_test, test_proba[base_key], thr_f[r], ratios=[r])
-            point_metrics.append(
+            # no repair
+            cv_rows.append(
+                {
+                    "model": model_name,
+                    "strategy": "no_repair_0.5",
+                    "ratio": r,
+                    "cv_cost_mean": float(fold_cost_tables[base][f"cost_ratio{r}"].mean()),
+                    "cv_ap_mean": float(fold_cost_tables[base]["ap"].mean()),
+                    "threshold": 0.5,
+                }
+            )
+            # formula
+            t_f = formula_threshold(r)
+            cv_rows.append(
                 {
                     "model": model_name,
                     "strategy": "formula_tau",
                     "ratio": r,
-                    "ap": m["ap"],
-                    "precision": m["precision"],
-                    "recall": m["recall"],
-                    "threshold": m["threshold"],
-                    f"cost_ratio{r}": m[f"cost_ratio{r}"],
+                    "cv_cost_mean": float(
+                        expected_cost(y_train, oof[base], r, t_f)
+                    ),
+                    "cv_ap_mean": float(average_precision_score(y_train, oof[base])),
+                    "threshold": t_f,
                 }
             )
-
-        # CV-chosen tau from full-train probabilities of base model
-        name = f"{model_name}/cv_tau"
-        thr_cv = {
-            r: choose_threshold(y_train, train_proba[base_key], r) for r in COST_RATIOS
-        }
-        methods[name] = (test_proba[base_key], thr_cv)
-        for r in COST_RATIOS:
-            m = metrics_at_threshold(y_test, test_proba[base_key], thr_cv[r], ratios=[r])
-            point_metrics.append(
+            # cv tau on OOF
+            t_cv = oof_tau[model_name][r]
+            cv_rows.append(
                 {
                     "model": model_name,
                     "strategy": "cv_tau",
                     "ratio": r,
-                    "ap": m["ap"],
-                    "precision": m["precision"],
-                    "recall": m["recall"],
-                    "threshold": m["threshold"],
-                    f"cost_ratio{r}": m[f"cost_ratio{r}"],
+                    "cv_cost_mean": float(
+                        expected_cost(y_train, oof[base], r, t_cv)
+                    ),
+                    "cv_ap_mean": float(average_precision_score(y_train, oof[base])),
+                    "threshold": t_cv,
+                }
+            )
+            # balanced
+            cv_rows.append(
+                {
+                    "model": model_name,
+                    "strategy": "class_weight_balanced_0.5",
+                    "ratio": r,
+                    "cv_cost_mean": float(
+                        fold_cost_tables[bal][f"cost_ratio{r}"].mean()
+                    ),
+                    "cv_ap_mean": float(fold_cost_tables[bal]["ap"].mean()),
+                    "threshold": 0.5,
+                }
+            )
+            # undersample
+            cv_rows.append(
+                {
+                    "model": model_name,
+                    "strategy": "undersample_0.5",
+                    "ratio": r,
+                    "cv_cost_mean": float(
+                        fold_cost_tables[und][f"cost_ratio{r}"].mean()
+                    ),
+                    "cv_ap_mean": float(fold_cost_tables[und]["ap"].mean()),
+                    "threshold": 0.5,
                 }
             )
 
-        # class weights @0.5
-        name = f"{model_name}/class_weight_balanced_0.5"
-        methods[name] = (test_proba[bal_key], 0.5)
-        m = metrics_at_threshold(y_test, test_proba[bal_key], 0.5)
-        m.update({"model": model_name, "strategy": "class_weight_balanced_0.5"})
-        point_metrics.append(m)
+    cv_df = pd.DataFrame(cv_rows)
+    cv_df.to_csv(RESULTS_DIR / "table_cv_selection.csv", index=False)
 
-        # undersample @0.5
-        name = f"{model_name}/undersample_0.5"
-        methods[name] = (test_proba[und_key], 0.5)
-        m = metrics_at_threshold(y_test, test_proba[und_key], 0.5)
-        m.update({"model": model_name, "strategy": "undersample_0.5"})
-        point_metrics.append(m)
+    # Pick best repair by CV cost (per model, per ratio)
+    selected = {}
+    print("\nCV-selected repairs (NOT chosen on test):")
+    for model_name in MODEL_ORDER:
+        selected[model_name] = {}
+        for r in COST_RATIOS:
+            sub = cv_df[(cv_df.model == model_name) & (cv_df.ratio == r)]
+            best = sub.loc[sub.cv_cost_mean.idxmin()]
+            selected[model_name][r] = {
+                "strategy": best.strategy,
+                "cv_cost_mean": float(best.cv_cost_mean),
+                "threshold": float(best.threshold),
+            }
+            print(
+                f"  {SHORT[model_name]} r={r}: {best.strategy} "
+                f"(CV cost={best.cv_cost_mean:.5f}, tau={best.threshold:.4g})"
+            )
 
-    # Compact test table: one row per model x strategy x ratio
+    # ---- refit full train; score test once (rescored under corrected protocol) ----
+    print("\nRefit on full train and score test once (rescored)...")
+    test_proba = {}
+    for (model_name, kind), (params, cw, under) in param_map.items():
+        key = f"{model_name}:{kind}"
+        _, model = fit_predict_proba(
+            model_name, params, X_train, y_train, X_train,
+            class_weight=cw, under=under,
+        )
+        test_proba[key] = model.predict_proba(X_test)[:, 1]
+        print(f"  fitted {key}")
+
+    def strategy_to_key_thr(model_name, strategy, ratio):
+        if strategy in ("no_repair_0.5", "formula_tau", "cv_tau"):
+            proba = test_proba[f"{model_name}:base"]
+        elif strategy == "class_weight_balanced_0.5":
+            proba = test_proba[f"{model_name}:balanced"]
+        else:
+            proba = test_proba[f"{model_name}:undersample"]
+        if strategy == "formula_tau":
+            thr = formula_threshold(ratio)
+        elif strategy == "cv_tau":
+            thr = oof_tau[model_name][ratio]
+        else:
+            thr = 0.5
+        return proba, thr
+
+    # All cells for the full comparison table
+    methods = {}
     rows = []
     for model_name in MODEL_ORDER:
         for strat in STRATEGY_ORDER:
-            key = f"{model_name}/{strat}"
-            proba, thr = methods[key]
+            # build threshold object for bootstrap
+            if strat == "formula_tau":
+                thr_obj = {r: formula_threshold(r) for r in COST_RATIOS}
+                proba = test_proba[f"{model_name}:base"]
+            elif strat == "cv_tau":
+                thr_obj = dict(oof_tau[model_name])
+                proba = test_proba[f"{model_name}:base"]
+            elif strat == "class_weight_balanced_0.5":
+                thr_obj = 0.5
+                proba = test_proba[f"{model_name}:balanced"]
+            elif strat == "undersample_0.5":
+                thr_obj = 0.5
+                proba = test_proba[f"{model_name}:undersample"]
+            else:
+                thr_obj = 0.5
+                proba = test_proba[f"{model_name}:base"]
+            name = f"{model_name}/{strat}"
+            methods[name] = (proba, thr_obj)
             ap = float(average_precision_score(y_test, proba))
             for r in COST_RATIOS:
-                t = thr[r] if isinstance(thr, dict) else thr
+                t = thr_obj[r] if isinstance(thr_obj, dict) else thr_obj
                 pred = (proba >= t).astype(int)
                 rows.append(
                     {
@@ -458,6 +528,7 @@ def main():
                         ),
                         "recall": float(recall_score(y_test, pred, zero_division=0)),
                         "cost": float(expected_cost(y_test, proba, r, t)),
+                        "selected_by_cv": strat == selected[model_name][r]["strategy"],
                     }
                 )
     table = pd.DataFrame(rows)
@@ -465,11 +536,63 @@ def main():
     print("\nTest point estimates:")
     print(table.to_string(index=False))
 
-    # ---- paired stratified bootstrap ----
+    # Headline methods: CV-selected pick per model/ratio (same proba stream)
+    headline_methods = {}
+    for model_name in MODEL_ORDER:
+        for r in COST_RATIOS:
+            strat = selected[model_name][r]["strategy"]
+            proba, thr = strategy_to_key_thr(model_name, strat, r)
+            headline_methods[f"{model_name}/selected_r{r}"] = (proba, thr)
+
+    # Also keep explicit pairs for paired diffs
+    comparisons = []
+    for r in COST_RATIOS:
+        a = f"logistic_regression/selected_r{r}"
+        b = f"hist_gradient_boosting/selected_r{r}"
+        comparisons.append(
+            (a, b, r, f"LR_minus_HistGB_cost_r{r}")
+        )
+    # Baseline LR no-repair vs always useful refs inside methods already
+
+    # Merge headline into methods for bootstrap
+    methods_boot = dict(methods)
+    methods_boot.update(headline_methods)
+
     print(f"\nPaired stratified bootstrap (n={N_BOOT})...")
-    boot = paired_stratified_bootstrap(y_test, methods, n_boot=N_BOOT)
-    with open(RESULTS_DIR / "draft_bootstrap.json", "w", encoding="utf-8") as f:
-        json.dump(boot, f, indent=2)
+    boot, diffs = paired_bootstrap(y_test, methods_boot, comparisons, n_boot=N_BOOT)
+
+    # Also paired diff: CV-selected HistGB vs LR at r=100, and formula vs no-repair etc.
+    # Add selected-vs-baseline paired diffs
+    extra_comps = []
+    for model_name in MODEL_ORDER:
+        for r in COST_RATIOS:
+            sel = selected[model_name][r]["strategy"]
+            extra_comps.append(
+                (
+                    f"{model_name}/{sel}",
+                    f"{model_name}/no_repair_0.5",
+                    r,
+                    f"{SHORT[model_name]}_{sel}_minus_norepair_r{r}",
+                )
+            )
+    _, diffs2 = paired_bootstrap(y_test, methods, extra_comps, n_boot=N_BOOT)
+    diffs.update(diffs2)
+
+    diff_rows = []
+    for label, s in diffs.items():
+        diff_rows.append(
+            {
+                "comparison": label,
+                "mean_diff": s["mean"],
+                "ci95_lo": s["ci95_lo"],
+                "ci95_hi": s["ci95_hi"],
+                "covers_zero": s["ci95_lo"] <= 0 <= s["ci95_hi"],
+            }
+        )
+    diff_df = pd.DataFrame(diff_rows)
+    diff_df.to_csv(RESULTS_DIR / "table_paired_diffs.csv", index=False)
+    print("\nPaired differences (A - B):")
+    print(diff_df.to_string(index=False))
 
     pi_test = float(y_test.mean())
     naive = {
@@ -477,7 +600,26 @@ def main():
         "always_fraud": {f"cost_ratio{r}": float(1.0 - pi_test) for r in COST_RATIOS},
     }
 
+    calib = {
+        "logistic_regression": {
+            "brier": float(brier_score_loss(y_train, oof["logistic_regression:base"])),
+            "ap": float(average_precision_score(y_train, oof["logistic_regression:base"])),
+        },
+        "hist_gradient_boosting": {
+            "brier": float(
+                brier_score_loss(y_train, oof["hist_gradient_boosting:base"])
+            ),
+            "ap": float(
+                average_precision_score(y_train, oof["hist_gradient_boosting:base"])
+            ),
+        },
+    }
+
     summary = {
+        "protocol_note": (
+            "Thresholds chosen on out-of-fold training predictions; "
+            "best repair per model chosen by CV cost; test set rescored once."
+        ),
         "duplicates_dropped": n_dupes,
         "n_train": int(len(y_train)),
         "n_test": int(len(y_test)),
@@ -500,147 +642,236 @@ def main():
             "hgb_balanced": hgb_bal_grid,
             "hgb_undersample": hgb_under_grid,
         },
-        "calibration_oof": calib,
-        "cv_tau_selected": {
-            model: {
-                str(r): choose_threshold(y_train, train_proba[f"{model}:base"], r)
-                for r in COST_RATIOS
-            }
-            for model in MODEL_ORDER
+        "oof_tau": {
+            m: {str(r): oof_tau[m][r] for r in COST_RATIOS} for m in MODEL_ORDER
         },
+        "cv_selected_repairs": {
+            m: {str(r): selected[m][r] for r in COST_RATIOS} for m in MODEL_ORDER
+        },
+        "calibration_oof": calib,
         "naive_baselines_test": naive,
         "test_point_estimates": rows,
         "bootstrap": boot,
+        "paired_differences": diffs,
     }
     with open(RESULTS_DIR / "draft_results.json", "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2)
+    with open(RESULTS_DIR / "draft_bootstrap.json", "w", encoding="utf-8") as f:
+        json.dump({"bootstrap": boot, "paired_differences": diffs}, f, indent=2)
 
     np.savez_compressed(
         RESULTS_DIR / "draft_test_predictions.npz",
         y_test=y_test,
-        oof_lr=oof_lr,
-        oof_hgb=oof_hgb,
         y_train=y_train,
-        **{k.replace("/", "__").replace(":", "_"): v for k, v in test_proba.items()},
+        oof_lr=oof["logistic_regression:base"],
+        oof_hgb=oof["hist_gradient_boosting:base"],
+        **{k.replace(":", "_"): v for k, v in test_proba.items()},
     )
 
-    # ---- figures ----
-    make_cost_ap_figure(table, boot, naive)
-    make_calibration_figure(y_train, oof_lr, oof_hgb, calib)
-
+    make_cost_ap_figure(boot, naive, selected)
+    make_calibration_figure(
+        y_train,
+        oof["logistic_regression:base"],
+        oof["hist_gradient_boosting:base"],
+        calib,
+    )
+    make_paired_diff_figure(diff_df)
     print(f"\nSaved artifacts under {RESULTS_DIR}")
 
 
-def make_cost_ap_figure(table: pd.DataFrame, boot: dict, naive: dict):
-    fig, axes = plt.subplots(1, 2, figsize=(13, 5.2), dpi=130)
-    x = np.arange(len(COST_RATIOS))
-    n_strat = len(STRATEGY_ORDER)
-    width = 0.075
-    colors_lr = plt.cm.Blues(np.linspace(0.35, 0.85, n_strat))
-    colors_hgb = plt.cm.Oranges(np.linspace(0.35, 0.85, n_strat))
+def make_cost_ap_figure(boot, naive, selected):
+    """Larger, readable cost panel + AP panel."""
+    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.8), dpi=160)
+    strategies = STRATEGY_ORDER
+    x = np.arange(len(strategies))
+    width = 0.35
 
+    for ax_i, r in enumerate(COST_RATIOS):
+        # Put both ratios in left panel as grouped? Feedback: fig too small.
+        # Use left = cost at r=10 and r=100 as two grouped bar charts stacked? 
+        # Better: left panel = cost for BOTH models at BOTH ratios using two sub-groups.
+        pass
+
+    # Left: expected cost, facets by ratio via grouped bars
+    ax = axes[0]
+    # Show only key series: LR and HistGB for each strategy, two ratios as hatch
+    # Cleaner: for each ratio, plot LR vs HistGB side by side per strategy
+    # Actually do cost for ratio 100 as main (harder) and ratio 10 as twin axis? 
+    # Simplest readable: two sets of bars for r=10 and r=100 in one chart with clear legend.
+    
+    positions = np.arange(len(strategies))
+    w = 0.2
+    colors = {
+        ("logistic_regression", 10): "#4C72B0",
+        ("logistic_regression", 100): "#8CB3E2",
+        ("hist_gradient_boosting", 10): "#DD8452",
+        ("hist_gradient_boosting", 100): "#F0B27A",
+    }
     for mi, model in enumerate(MODEL_ORDER):
-        colors = colors_lr if model == "logistic_regression" else colors_hgb
-        short = "LR" if model == "logistic_regression" else "HGB"
-        for si, strat in enumerate(STRATEGY_ORDER):
+        for ri, r in enumerate(COST_RATIOS):
             means, los, his = [], [], []
-            for r in COST_RATIOS:
+            for strat in strategies:
                 key = f"{model}/{strat}"
                 b = boot[key][f"cost_ratio{r}"]
                 means.append(b["mean"])
                 los.append(b["mean"] - b["ci95_lo"])
                 his.append(b["ci95_hi"] - b["mean"])
-            # cluster by ratio; within each ratio: 5 LR then 5 HGB bars
-            xpos = (
-                x
-                + (si - (n_strat - 1) / 2) * width
-                + (mi - 0.5) * (n_strat * width + 0.02)
-            )
-            axes[0].bar(
+            xpos = positions + (mi * 2 + ri - 1.5) * w
+            ax.bar(
                 xpos,
                 means,
-                width,
+                w,
                 yerr=[los, his],
                 capsize=2,
-                color=colors[si],
+                color=colors[(model, r)],
                 edgecolor="black",
-                linewidth=0.3,
-                label=f"{short}: {strat}",
+                linewidth=0.4,
+                label=f"{SHORT[model]} r={r}",
             )
+            # star CV-selected
+            for si, strat in enumerate(strategies):
+                if selected[model][r]["strategy"] == strat:
+                    ax.plot(
+                        xpos[si],
+                        means[si],
+                        marker="*",
+                        color="black",
+                        markersize=9,
+                        linestyle="None",
+                    )
 
-    axes[0].axhline(
+    ax.axhline(
         naive["always_legitimate"]["cost_ratio10"],
         color="gray",
         ls=":",
-        lw=1,
-        label="always-legit (r=10)",
+        lw=1.2,
+        label="always-legit r=10",
     )
-    axes[0].set_xticks(x)
-    axes[0].set_xticklabels([f"c_FN/c_FP = {r}" for r in COST_RATIOS])
-    axes[0].set_ylabel("Expected cost per transaction")
-    axes[0].set_title("Test expected cost (paired stratified bootstrap 95% CI)")
-    axes[0].legend(fontsize=5.5, ncol=2, loc="upper left")
-    axes[0].grid(axis="y", linestyle=":", alpha=0.5)
+    ax.axhline(
+        naive["always_legitimate"]["cost_ratio100"],
+        color="black",
+        ls="--",
+        lw=1.0,
+        alpha=0.5,
+        label="always-legit r=100",
+    )
+    ax.set_xticks(positions)
+    ax.set_xticklabels(
+        ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
+        fontsize=8,
+        rotation=15,
+    )
+    ax.set_ylabel("Expected cost per transaction")
+    ax.set_title("Test cost with 95% bootstrap CIs\n(★ = CV-selected repair)")
+    ax.legend(fontsize=7, ncol=2, loc="upper left")
+    ax.grid(axis="y", linestyle=":", alpha=0.5)
+    ax.set_yscale("log")
 
-    ap_labels, ap_means, ap_los, ap_his, ap_colors = [], [], [], [], []
-    for model, cmap in [
-        ("logistic_regression", colors_lr),
-        ("hist_gradient_boosting", colors_hgb),
-    ]:
-        for si, strat in enumerate(STRATEGY_ORDER):
-            key = f"{model}/{strat}"
-            b = boot[key]["ap"]
-            short = "LR" if model == "logistic_regression" else "HGB"
-            ap_labels.append(f"{short}\n{strat.replace('_', ' ')}")
-            ap_means.append(b["mean"])
-            ap_los.append(b["mean"] - b["ci95_lo"])
-            ap_his.append(b["ci95_hi"] - b["mean"])
-            ap_colors.append(cmap[si])
-    xpos = np.arange(len(ap_labels))
-    axes[1].bar(
-        xpos,
-        ap_means,
-        color=ap_colors,
-        edgecolor="black",
-        linewidth=0.3,
-        yerr=[ap_los, ap_his],
-        capsize=2,
+    # Right: AP by model/strategy
+    ax = axes[1]
+    ap_x = np.arange(len(strategies))
+    for mi, model in enumerate(MODEL_ORDER):
+        means, los, his = [], [], []
+        for strat in strategies:
+            b = boot[f"{model}/{strat}"]["ap"]
+            means.append(b["mean"])
+            los.append(b["mean"] - b["ci95_lo"])
+            his.append(b["ci95_hi"] - b["mean"])
+        ax.bar(
+            ap_x + (mi - 0.5) * 0.35,
+            means,
+            0.35,
+            yerr=[los, his],
+            capsize=2,
+            color="#4C72B0" if mi == 0 else "#DD8452",
+            edgecolor="black",
+            linewidth=0.4,
+            label=SHORT[model],
+        )
+    ax.set_xticks(ap_x)
+    ax.set_xticklabels(
+        ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
+        fontsize=8,
+        rotation=15,
     )
-    axes[1].set_xticks(xpos)
-    axes[1].set_xticklabels(ap_labels, fontsize=6, rotation=90)
-    axes[1].set_ylabel("Average Precision")
-    axes[1].set_ylim(0, 1.05)
-    axes[1].set_title("Test AP (secondary; threshold moves share scores)")
-    axes[1].grid(axis="y", linestyle=":", alpha=0.5)
+    ax.set_ylabel("Average Precision")
+    ax.set_ylim(0, 1.05)
+    ax.set_title("Test AP (secondary)\nthreshold moves share scores")
+    ax.legend(fontsize=8)
+    ax.grid(axis="y", linestyle=":", alpha=0.5)
 
-    fig.suptitle(
-        "Fraud repairs under class imbalance — test-set paired bootstrap",
-        fontsize=11,
-    )
     fig.tight_layout()
     fig.savefig(RESULTS_DIR / "fig_cost_ap.png", bbox_inches="tight")
+    fig.savefig(RESULTS_DIR / "fig_cost_ap.pdf", bbox_inches="tight")
     plt.close(fig)
 
 
 def make_calibration_figure(y_train, oof_lr, oof_hgb, calib):
-    fig, ax = plt.subplots(figsize=(5.2, 4.6), dpi=130)
-    for name, proba, color in [
-        ("Logistic regression", oof_lr, "#4C72B0"),
-        ("HistGradientBoosting", oof_hgb, "#DD8452"),
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.4), dpi=160)
+    for ax, strategy, title in [
+        (axes[0], "quantile", "Quantile bins"),
+        (axes[1], "uniform", "Uniform bins (log-x)"),
     ]:
-        mp, fp = reliability_bins(y_train, proba, n_bins=10)
-        brier = calib[
-            "logistic_regression" if "Logistic" in name else "hist_gradient_boosting"
-        ]["brier"]
-        ax.plot(mp, fp, marker="o", color=color, label=f"{name} (Brier={brier:.4f})")
-    ax.plot([0, 1], [0, 1], ls="--", color="gray", label="Perfect calibration")
-    ax.set_xlabel("Mean predicted probability")
-    ax.set_ylabel("Fraction of positives")
-    ax.set_title("OOF reliability (no-repair models)")
-    ax.legend(fontsize=8)
-    ax.grid(linestyle=":", alpha=0.5)
+        for name, proba, color, key in [
+            ("LR no-repair", oof_lr, "#4C72B0", "logistic_regression"),
+            ("HistGB no-repair", oof_hgb, "#DD8452", "hist_gradient_boosting"),
+        ]:
+            frac, mean = calibration_curve(
+                y_train, proba, n_bins=10, strategy=strategy
+            )
+            # calibration_curve returns (fraction_of_positives, mean_predicted_value)
+            # sklearn: fraction_of_positives, mean_predicted_value = calibration_curve(...)
+            fp, mp = calibration_curve(y_train, proba, n_bins=10, strategy=strategy)
+            brier = calib[key]["brier"]
+            ax.plot(
+                mp,
+                fp,
+                marker="o",
+                color=color,
+                label=f"{name} (Brier={brier:.4f})",
+            )
+        ax.plot([1e-4, 1], [1e-4, 1], ls="--", color="gray", label="perfect")
+        ax.set_xlabel("Mean predicted probability")
+        ax.set_ylabel("Fraction of positives")
+        ax.set_title(f"OOF reliability — {title}")
+        ax.legend(fontsize=7)
+        ax.grid(linestyle=":", alpha=0.5)
+        if strategy == "uniform":
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlim(1e-4, 1)
+            ax.set_ylim(1e-4, 1)
     fig.tight_layout()
     fig.savefig(RESULTS_DIR / "fig_calibration.png", bbox_inches="tight")
+    fig.savefig(RESULTS_DIR / "fig_calibration.pdf", bbox_inches="tight")
+    plt.close(fig)
+
+
+def make_paired_diff_figure(diff_df):
+    # Keep only headline LR - HistGB cost diffs
+    sub = diff_df[diff_df.comparison.str.startswith("LR_minus_HistGB")].copy()
+    if sub.empty:
+        return
+    fig, ax = plt.subplots(figsize=(6.5, 3.6), dpi=160)
+    y = np.arange(len(sub))
+    ax.errorbar(
+        sub.mean_diff,
+        y,
+        xerr=[sub.mean_diff - sub.ci95_lo, sub.ci95_hi - sub.mean_diff],
+        fmt="o",
+        color="#4C72B0",
+        ecolor="black",
+        capsize=4,
+    )
+    ax.axvline(0, color="gray", ls="--")
+    ax.set_yticks(y)
+    ax.set_yticklabels(sub.comparison.str.replace("LR_minus_HistGB_cost_", "cost "))
+    ax.set_xlabel("Paired cost difference (LR selected − HistGB selected)")
+    ax.set_title("Headline paired bootstrap differences (95% CI)")
+    ax.grid(axis="x", linestyle=":", alpha=0.5)
+    fig.tight_layout()
+    fig.savefig(RESULTS_DIR / "fig_paired_diffs.png", bbox_inches="tight")
+    fig.savefig(RESULTS_DIR / "fig_paired_diffs.pdf", bbox_inches="tight")
     plt.close(fig)
 
 
