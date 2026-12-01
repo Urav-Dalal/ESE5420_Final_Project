@@ -39,7 +39,7 @@
 Credit-card fraud is rare ($\approx 0.17\%$ of transactions), so ranking metrics can hide whether a repair reduces decision cost.
 We ask which of no repair, a Bayes (formula) threshold, a cost-minimizing threshold chosen on out-of-fold predictions, class weighting, or random undersampling yields the lowest expected cost at $c_{\mathrm{FN}}/c_{\mathrm{FP}}\in\{10,100\}$ for logistic regression and histogram gradient boosting on this OpenML extract.
 Repairs and thresholds are selected by cross-validated cost on the training set; headline comparisons use that locked choice on the held-out test set.
-Relative to our early draft, thresholds are no longer chosen in-sample and winners are no longer picked by test cost; the same test partition is then \textbf{rescored} under this protocol (so it is not a fully untouched holdout).
+Relative to our early draft, thresholds are no longer chosen in-sample and winners are no longer picked by test cost; the same test partition is then rescored under this protocol (so it is not a fully untouched holdout).
 We report paired stratified bootstrap intervals for costs and for cost differences.
 Cross-validation selects an out-of-fold cost-minimizing threshold for both models at both ratios.
 On test, the paired LR$-$HistGB cost gap at ratio~$10$ includes zero (no statistically significant difference under this analysis); at ratio~$100$ HistGB is lower by about $0.0062$ with a 95\% interval that excludes zero, but with only $95$ test frauds we still treat the practical gap as modest.
@@ -114,8 +114,8 @@ Ratio & Model & CV-selected repair & CV cost & Test cost \\
 \midrule
 $10$ & LR & cv\_tau ($\tau{\approx}0.036$) & $0.00359$ & $0.00395$ \\
 $10$ & HistGB & cv\_tau ($\tau{\approx}0.036$) & $0.00304$ & $0.00367$ \\
-$100$ & LR & cv\_tau ($\tau{\approx}0.012$) & $0.0245$ & $0.0365$ \\
-$100$ & HistGB & cv\_tau ($\tau{\approx}0.0041$) & $0.0256$ & $0.0301$ \\
+$100$ & LR & cv\_tau ($\tau{\approx}0.012$) & $0.02446$ & $0.0365$ \\
+$100$ & HistGB & cv\_tau ($\tau{\approx}0.0041$) & $0.02557$ & $0.0301$ \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -187,7 +187,7 @@ With $\texttt{learning\_rate}\in\{0.05,0.1\}$ and $\texttt{max\_iter}\le 200$, n
 \label{fig:cal}
 \vspace{0.6em}
 \includegraphics[width=0.58\linewidth]{figures/fig_paired_diffs.png}
-\caption{Paired bootstrap differences for CV-selected repairs (LR$-$HistGB). Interval covering zero: no statistically significant difference under this analysis.}
+\caption{Paired bootstrap differences for CV-selected repairs (LR$-$HistGB). The $r{=}10$ interval covers zero (no statistically significant difference); the $r{=}100$ interval excludes zero.}
 \label{fig:diff}
 \end{figure}
 
