@@ -159,7 +159,7 @@ Moving to OOF cv\_tau cuts LR cost by $0.0033$ $[0.0020,0.0047]$ at $r{=}10$ and
 
 \paragraph{Model comparison (CV picks only).}
 At $r{=}10$, paired LR$-$HistGB cost is $+0.00028$ $[-0.00032,+0.00088]$: a \textbf{tie}.
-At $r{=}100$, the paired difference is $+0.0062$ $[+0.00086,+0.0134]$ (LR higher cost), so HistGB's CV pick is statistically lower on this test draw---but the gap is about $0.006$ per transaction ($\approx 0.35$ expected cost units on $56{,}746$ rows, on the order of a few fraud-scale events among $95$ test frauds), so we do not over-claim a large operational win.
+At $r{=}100$, the paired difference is $+0.0062$ $[+0.00086,+0.0134]$ (LR higher cost), so HistGB's CV pick is statistically lower on this test draw---but the gap is about $0.0062$ per transaction, i.e.\ $\approx 352$ total cost units on $56{,}746$ rows (about $3.5$ missed-fraud equivalents at $c_{\mathrm{FN}}{=}100$ among $95$ test frauds), so we do not over-claim a large operational win.
 AP favors HistGB no-repair/threshold scores ($0.813$) over LR ($0.693$); class-weighted HistGB is no longer the CV pick once no-repair boosting is fit properly.
 
 \paragraph{Why early-draft HistGB AP was $0.55$.}
