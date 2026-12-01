@@ -1,13 +1,12 @@
 """
-ESE 5420 — analysis-complete experiments (feedback fixes).
+ESE 5420 — final experiments.
 
-Fixes vs early draft:
-  - CV-chosen thresholds selected on out-of-fold predictions (not in-sample).
-  - Per-model best repair chosen by mean CV cost, then that single pick is
-    reported on the held-out test set (no test-set model selection).
-  - Expanded HistGB grid to address weak no-repair AP.
+Protocol:
+  - CV-chosen thresholds on out-of-fold predictions (not in-sample).
+  - Per-model best repair chosen by mean CV cost, then locked for test scoring
+    (no test-set model selection).
+  - Expanded HistGB grid for rare-class fitting.
   - Paired bootstrap differences for headline comparisons.
-  - Test set is rescored under the corrected protocol (stated in the paper).
 
 Writes under results/:
   draft_results.json, draft_bootstrap.json, table_test_metrics.csv,

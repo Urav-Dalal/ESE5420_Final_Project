@@ -19,4 +19,4 @@ Or compile with tectonic / Overleaf.
 
 ## Content source
 
-Numbers come from `../results/` after `python ../experiments_draft.py` (OOF thresholds, CV-selected repairs, paired bootstrap differences, rescored test).
+Numbers come from `../results/` after `python ../experiments.py` (OOF thresholds, CV-selected repairs, paired bootstrap differences, rescored test).

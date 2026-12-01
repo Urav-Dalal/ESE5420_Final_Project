@@ -17,7 +17,7 @@ Banks need to catch fraud without declining too many legitimate purchases. Misse
 ## Status
 
 - **Baseline checkpoint (done):** logistic repairs only — see `baseline.txt`, `baseline.py` / `baseline.ipynb`.
-- **Analysis-complete experiments (done):** OOF thresholds, CV-selected repairs, paired bootstrap differences, expanded HistGB grid, rescored test — `experiments_draft.py` → `results/`.
+- **Final experiments (done):** OOF thresholds, CV-selected repairs, paired bootstrap differences, expanded HistGB grid, rescored test — `experiments.py` → `results/`.
 - **Paper:** official NeurIPS 2026 style in [`paper/draft.pdf`](paper/draft.pdf).
 
 ## Setup
@@ -25,7 +25,7 @@ Banks need to catch fraud without declining too many legitimate purchases. Misse
 ```bash
 pip install -r requirements.txt
 python baseline.py            # baseline checkpoint
-python experiments_draft.py   # full draft experiments (writes results/)
+python experiments.py         # full experiments (writes results/)
 ```
 
 The first run caches the dataset to `data/creditcard.csv` (gitignored). Outputs land in `results/`.
@@ -44,7 +44,7 @@ pdflatex draft.tex
 |---|---|
 | `baseline.py` / `baseline.ipynb` | Baseline checkpoint |
 | `baseline.txt` | Baseline write-up |
-| `experiments_draft.py` | Beyond-baseline + test bootstrap |
+| `experiments.py` | Beyond-baseline + test bootstrap |
 | `results/` | Figures, JSON, CSV metrics |
 | `paper/` | NeurIPS-style early draft |
 | `docs/` | Proposal and feedback notes |
