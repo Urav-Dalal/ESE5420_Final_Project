@@ -13,6 +13,15 @@
 \usepackage{microtype}
 \usepackage{graphicx}
 \usepackage{xcolor}
+\usepackage{placeins}
+% Keep deferred floats from spilling into the bibliography, and pack them tightly.
+\renewcommand{\topfraction}{0.95}
+\renewcommand{\bottomfraction}{0.9}
+\renewcommand{\textfraction}{0.05}
+\renewcommand{\floatpagefraction}{0.85}
+\setcounter{topnumber}{4}
+\setcounter{totalnumber}{6}
+\setcounter{bottomnumber}{2}
 
 \title{Which Fraud-Detection Repair Works Best under Severe Class Imbalance?}
 
@@ -154,40 +163,35 @@ HistGB & $100$ & $0.0041$ & $79$ & $110$ & $56{,}541$ & $16$ & $0.0301$ \\
 \end{tabular}
 \end{table}
 
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.98\linewidth]{figures/fig_cost_ap.png}
-\caption{Test expected cost (log scale; left) and AP (right) with 95\% bootstrap CIs. Stars mark CV-selected repairs.}
-\label{fig:cost}
-\end{figure}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.98\linewidth]{figures/fig_calibration.png}
-\caption{OOF reliability for no-repair models. Right: log-log axes. OOF Brier: LR $0.00069$, HistGB $0.00044$.}
-\label{fig:cal}
-\end{figure}
-
-\begin{figure}[t]
-\centering
-\includegraphics[width=0.78\linewidth]{figures/fig_paired_diffs.png}
-\caption{Paired bootstrap differences for CV-selected repairs (LR$-$HistGB). Interval covering zero: no statistically significant difference under this analysis.}
-\label{fig:diff}
-\end{figure}
-
 \paragraph{Baseline.}
 LR at $0.5$ costs $0.0072$ ($r{=}10$) and $0.0707$ ($r{=}100$), well below always-legitimate $0.0167$ and $0.167$.
 Moving to OOF cv\_tau cuts LR cost by $0.0033$ $[0.0020,0.0047]$ at $r{=}10$ and $0.034$ $[0.020,0.048]$ at $r{=}100$ (paired vs.\ no repair; both exclude zero).
 
 \paragraph{Model comparison (CV picks only).}
-At $r{=}10$, paired LR$-$HistGB cost is $+0.00028$ $[-0.00032,+0.00088]$: the interval includes zero, so we do not claim a statistically significant difference.
+At $r{=}10$, paired LR$-$HistGB cost is $+0.00028$ $[-0.00032,+0.00088]$: the interval includes zero, so we do not claim a statistically significant difference (Figure~\ref{fig:diff}).
 At $r{=}100$, the paired difference is $+0.0062$ $[+0.00086,+0.0134]$ (LR higher cost), so HistGB's CV pick is statistically lower on this test draw---but the gap is about $0.0062$ per transaction, i.e.\ $\approx 352$ total cost units on $56{,}746$ rows (about $3.5$ missed-fraud equivalents at $c_{\mathrm{FN}}{=}100$ among $95$ test frauds; the gap may mix FP and FN changes), so we do not over-claim a large operational win.
 AP favors HistGB no-repair/threshold scores ($0.813$) over LR ($0.690$); class-weighted HistGB is no longer the CV pick once no-repair boosting is fit with the expanded grid.
+Figure~\ref{fig:cost} summarizes test cost/AP; Figure~\ref{fig:cal} shows OOF reliability (low Brier; rare-event mass near the origin, hence the log-log panel).
 
-\paragraph{Calibration and the early-draft $0.55$ AP.}
-Figure~\ref{fig:cal} shows OOF reliability for the no-repair fits (low Brier; rare-event mass near the origin, hence the log-log panel).
+\paragraph{Early-draft HistGB AP.}
 With $\texttt{learning\_rate}\in\{0.05,0.1\}$ and $\texttt{max\_iter}\le 200$, no-repair HistGB underfit the rare class (CV AP as low as $0.33$); the slower schedule recovers test AP $0.813$ (OOF AP $\approx 0.82$) on the rescored partition.
 
+\begin{figure}[t]
+\centering
+\includegraphics[width=0.84\linewidth]{figures/fig_cost_ap.png}
+\caption{Test expected cost (log scale; left) and AP (right) with 95\% bootstrap CIs. Stars mark CV-selected repairs.}
+\label{fig:cost}
+\vspace{0.6em}
+\includegraphics[width=0.84\linewidth]{figures/fig_calibration.png}
+\caption{OOF reliability for no-repair models. Right: log-log axes. OOF Brier: LR $0.00069$, HistGB $0.00044$.}
+\label{fig:cal}
+\vspace{0.6em}
+\includegraphics[width=0.58\linewidth]{figures/fig_paired_diffs.png}
+\caption{Paired bootstrap differences for CV-selected repairs (LR$-$HistGB). Interval covering zero: no statistically significant difference under this analysis.}
+\label{fig:diff}
+\end{figure}
+
+\FloatBarrier
 \section{Limitations}
 Cost ratios are hypothetical; with $95$ test frauds, intervals are wide.
 OOF threshold selection still uses training labels, so CV ranking of threshold repairs is \emph{potentially} optimistic versus a nested protocol.
@@ -205,6 +209,7 @@ We used AI coding assistants (Cursor) to help draft and debug analysis code, reg
 All experimental design choices, runs, and numerical claims were checked against the repository scripts and saved result files by the authors.
 \end{ack}
 
+\FloatBarrier
 {\small
 \begin{thebibliography}{99}
 \bibitem{chawla2002smote}
