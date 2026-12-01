@@ -696,7 +696,8 @@ def main():
 
 def make_cost_ap_figure(boot, naive, selected):
     """Larger, readable cost panel + AP panel."""
-    fig, axes = plt.subplots(1, 2, figsize=(11.5, 4.8), dpi=160)
+    fig, axes = plt.subplots(1, 2, figsize=(12.8, 5.8), dpi=200)
+    plt.rcParams.update({"font.size": 12})
     strategies = STRATEGY_ORDER
     x = np.arange(len(strategies))
     width = 0.35
@@ -773,13 +774,13 @@ def make_cost_ap_figure(boot, naive, selected):
     ax.set_xticks(positions)
     ax.set_xticklabels(
         ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
-        fontsize=10,
-        rotation=15,
+        fontsize=12,
+        rotation=12,
     )
-    ax.set_ylabel("Expected cost per transaction", fontsize=11)
-    ax.set_title("Test cost with 95% bootstrap CIs\n(★ = CV-selected repair)", fontsize=12)
-    ax.tick_params(axis="y", labelsize=9)
-    ax.legend(fontsize=9, ncol=2, loc="upper left")
+    ax.set_ylabel("Expected cost per transaction", fontsize=13)
+    ax.set_title("Test cost with 95% bootstrap CIs\n(★ = CV-selected repair)", fontsize=14)
+    ax.tick_params(axis="both", labelsize=11)
+    ax.legend(fontsize=11, ncol=2, loc="upper left", framealpha=0.95)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
     ax.set_yscale("log")
 
@@ -807,14 +808,14 @@ def make_cost_ap_figure(boot, naive, selected):
     ax.set_xticks(ap_x)
     ax.set_xticklabels(
         ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
-        fontsize=10,
-        rotation=15,
+        fontsize=12,
+        rotation=12,
     )
-    ax.set_ylabel("Average Precision", fontsize=11)
+    ax.set_ylabel("Average Precision", fontsize=13)
     ax.set_ylim(0, 1.05)
-    ax.set_title("Test AP (secondary)\nthreshold moves share scores", fontsize=12)
-    ax.tick_params(axis="y", labelsize=9)
-    ax.legend(fontsize=10)
+    ax.set_title("Test AP (secondary)\nthreshold moves share scores", fontsize=14)
+    ax.tick_params(axis="both", labelsize=11)
+    ax.legend(fontsize=12, framealpha=0.95)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
 
     fig.tight_layout()
