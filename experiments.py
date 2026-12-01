@@ -695,9 +695,9 @@ def main():
 
 
 def make_cost_ap_figure(boot, naive, selected):
-    """Larger, readable cost panel + AP panel."""
-    fig, axes = plt.subplots(1, 2, figsize=(12.8, 5.8), dpi=200)
-    plt.rcParams.update({"font.size": 12})
+    """Cost + AP panel sized near NeurIPS text width so labels stay readable in PDF."""
+    # ~5.5in text width: design close to final print size (avoid huge canvas that shrinks fonts).
+    fig, axes = plt.subplots(1, 2, figsize=(5.6, 3.55), dpi=300)
     strategies = STRATEGY_ORDER
     x = np.arange(len(strategies))
     width = 0.35
@@ -752,7 +752,7 @@ def make_cost_ap_figure(boot, naive, selected):
                         means[si],
                         marker="*",
                         color="black",
-                        markersize=9,
+                        markersize=8,
                         linestyle="None",
                     )
 
@@ -760,7 +760,7 @@ def make_cost_ap_figure(boot, naive, selected):
         naive["always_legitimate"]["cost_ratio10"],
         color="gray",
         ls=":",
-        lw=1.2,
+        lw=1.1,
         label="always-legit r=10",
     )
     ax.axhline(
@@ -774,13 +774,13 @@ def make_cost_ap_figure(boot, naive, selected):
     ax.set_xticks(positions)
     ax.set_xticklabels(
         ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
-        fontsize=12,
-        rotation=12,
+        fontsize=9,
+        rotation=16,
     )
-    ax.set_ylabel("Expected cost per transaction", fontsize=13)
-    ax.set_title("Test cost with 95% bootstrap CIs\n(★ = CV-selected repair)", fontsize=14)
-    ax.tick_params(axis="both", labelsize=11)
-    ax.legend(fontsize=11, ncol=2, loc="upper left", framealpha=0.95)
+    ax.set_ylabel("Expected cost / transaction", fontsize=10)
+    ax.set_title("Test cost (95% bootstrap CIs)\n★ = CV-selected repair", fontsize=10)
+    ax.tick_params(axis="y", labelsize=9)
+    ax.legend(fontsize=8, ncol=2, loc="upper left", framealpha=0.95, borderpad=0.35)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
     ax.set_yscale("log")
 
@@ -808,17 +808,17 @@ def make_cost_ap_figure(boot, naive, selected):
     ax.set_xticks(ap_x)
     ax.set_xticklabels(
         ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
-        fontsize=12,
-        rotation=12,
+        fontsize=9,
+        rotation=16,
     )
-    ax.set_ylabel("Average Precision", fontsize=13)
+    ax.set_ylabel("Average Precision", fontsize=10)
     ax.set_ylim(0, 1.05)
-    ax.set_title("Test AP (secondary)\nthreshold moves share scores", fontsize=14)
-    ax.tick_params(axis="both", labelsize=11)
-    ax.legend(fontsize=12, framealpha=0.95)
+    ax.set_title("Test AP (secondary)\nthreshold moves share scores", fontsize=10)
+    ax.tick_params(axis="y", labelsize=9)
+    ax.legend(fontsize=9, framealpha=0.95)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
 
-    fig.tight_layout()
+    fig.tight_layout(pad=0.4)
     fig.savefig(RESULTS_DIR / "fig_cost_ap.png", bbox_inches="tight")
     fig.savefig(RESULTS_DIR / "fig_cost_ap.pdf", bbox_inches="tight")
     plt.close(fig)
