@@ -696,8 +696,7 @@ def main():
 
 def make_cost_ap_figure(boot, naive, selected):
     """Cost + AP panel sized near NeurIPS text width so labels stay readable in PDF."""
-    # ~5.5in text width: design close to final print size (avoid huge canvas that shrinks fonts).
-    fig, axes = plt.subplots(1, 2, figsize=(5.6, 3.55), dpi=300)
+    fig, axes = plt.subplots(1, 2, figsize=(5.5, 2.85), dpi=300)
     strategies = STRATEGY_ORDER
     x = np.arange(len(strategies))
     width = 0.35
@@ -774,15 +773,16 @@ def make_cost_ap_figure(boot, naive, selected):
     ax.set_xticks(positions)
     ax.set_xticklabels(
         ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
-        fontsize=9,
-        rotation=16,
+        fontsize=8,
+        rotation=18,
     )
-    ax.set_ylabel("Expected cost / transaction", fontsize=10)
-    ax.set_title("Test cost (95% bootstrap CIs)\n★ = CV-selected repair", fontsize=10)
-    ax.tick_params(axis="y", labelsize=9)
-    ax.legend(fontsize=8, ncol=2, loc="upper left", framealpha=0.95, borderpad=0.35)
+    ax.set_ylabel("Expected cost / txn", fontsize=8)
+    ax.set_title("Test cost (95% CIs; ★ = CV pick)", fontsize=9)
+    ax.tick_params(axis="y", labelsize=8)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
     ax.set_yscale("log")
+    # Keep legend out of the bars (was overlapping / breaking layout).
+    cost_handles, cost_labels = ax.get_legend_handles_labels()
 
     # Right: AP by model/strategy
     ax = axes[1]
@@ -808,17 +808,26 @@ def make_cost_ap_figure(boot, naive, selected):
     ax.set_xticks(ap_x)
     ax.set_xticklabels(
         ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
-        fontsize=9,
-        rotation=16,
+        fontsize=8,
+        rotation=18,
     )
-    ax.set_ylabel("Average Precision", fontsize=10)
+    ax.set_ylabel("Average Precision", fontsize=8)
     ax.set_ylim(0, 1.05)
-    ax.set_title("Test AP (secondary)\nthreshold moves share scores", fontsize=10)
-    ax.tick_params(axis="y", labelsize=9)
-    ax.legend(fontsize=9, framealpha=0.95)
+    ax.set_title("Test AP (secondary)", fontsize=9)
+    ax.tick_params(axis="y", labelsize=8)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
+    ap_handles, ap_labels = ax.get_legend_handles_labels()
 
-    fig.tight_layout(pad=0.4)
+    fig.legend(
+        cost_handles + ap_handles,
+        cost_labels + ap_labels,
+        loc="lower center",
+        ncol=4,
+        fontsize=7,
+        frameon=False,
+        bbox_to_anchor=(0.5, -0.02),
+    )
+    fig.tight_layout(pad=0.35, rect=(0, 0.08, 1, 1))
     fig.savefig(RESULTS_DIR / "fig_cost_ap.png", bbox_inches="tight")
     fig.savefig(RESULTS_DIR / "fig_cost_ap.pdf", bbox_inches="tight")
     plt.close(fig)
