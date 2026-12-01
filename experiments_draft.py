@@ -578,11 +578,27 @@ def main():
     _, diffs2 = paired_bootstrap(y_test, methods, extra_comps, n_boot=N_BOOT)
     diffs.update(diffs2)
 
+    # Observed point differences on the full test set (centers for reporting);
+    # bootstrap means can differ slightly from these point estimates.
+    point_diff_lookup = {}
+    for a, b, key, label in comparisons + extra_comps:
+        if key == "ap":
+            continue
+        proba_a, thr_a = methods_boot[a] if a in methods_boot else methods[a]
+        proba_b, thr_b = methods_boot[b] if b in methods_boot else methods[b]
+        t_a = thr_a[key] if isinstance(thr_a, dict) else thr_a
+        t_b = thr_b[key] if isinstance(thr_b, dict) else thr_b
+        point_diff_lookup[label] = float(
+            expected_cost(y_test, proba_a, key, t_a)
+            - expected_cost(y_test, proba_b, key, t_b)
+        )
+
     diff_rows = []
     for label, s in diffs.items():
         diff_rows.append(
             {
                 "comparison": label,
+                "point_diff": point_diff_lookup.get(label, np.nan),
                 "mean_diff": s["mean"],
                 "ci95_lo": s["ci95_lo"],
                 "ci95_hi": s["ci95_hi"],
@@ -848,16 +864,23 @@ def make_calibration_figure(y_train, oof_lr, oof_hgb, calib):
 
 
 def make_paired_diff_figure(diff_df):
-    # Keep only headline LR - HistGB cost diffs
+    # Keep only headline LR - HistGB cost diffs; plot observed point Δ with bootstrap CIs.
     sub = diff_df[diff_df.comparison.str.startswith("LR_minus_HistGB")].copy()
     if sub.empty:
         return
+    if "point_diff" in sub.columns and sub.point_diff.notna().all():
+        center = sub.point_diff
+    else:
+        center = sub.mean_diff
+    # Put r100 above r10 for readability.
+    sub = sub.iloc[::-1].reset_index(drop=True)
+    center = center.iloc[::-1].reset_index(drop=True) if hasattr(center, "iloc") else center[::-1]
     fig, ax = plt.subplots(figsize=(6.5, 3.6), dpi=160)
     y = np.arange(len(sub))
     ax.errorbar(
-        sub.mean_diff,
+        center,
         y,
-        xerr=[sub.mean_diff - sub.ci95_lo, sub.ci95_hi - sub.mean_diff],
+        xerr=[center - sub.ci95_lo, sub.ci95_hi - center],
         fmt="o",
         color="#4C72B0",
         ecolor="black",
@@ -867,7 +890,7 @@ def make_paired_diff_figure(diff_df):
     ax.set_yticks(y)
     ax.set_yticklabels(sub.comparison.str.replace("LR_minus_HistGB_cost_", "cost "))
     ax.set_xlabel("Paired cost difference (LR selected − HistGB selected)")
-    ax.set_title("Headline paired bootstrap differences (95% CI)")
+    ax.set_title("Headline paired differences with 95% bootstrap CIs")
     ax.grid(axis="x", linestyle=":", alpha=0.5)
     fig.tight_layout()
     fig.savefig(RESULTS_DIR / "fig_paired_diffs.png", bbox_inches="tight")

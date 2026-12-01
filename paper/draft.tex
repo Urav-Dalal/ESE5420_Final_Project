@@ -42,7 +42,7 @@ Repairs and thresholds are selected by cross-validated cost on the training set;
 Relative to our early draft, thresholds are no longer chosen in-sample and winners are no longer picked by test cost; the same test partition is then rescored under this protocol (so it is not a fully untouched holdout).
 We report paired stratified bootstrap intervals for costs and for cost differences.
 Cross-validation selects an out-of-fold cost-minimizing threshold for both models at both ratios.
-On test, the paired LR$-$HistGB cost gap at ratio~$10$ includes zero (no statistically significant difference under this analysis); at ratio~$100$ HistGB is lower by about $0.0062$ with a 95\% interval that excludes zero, but with only $95$ test frauds we still treat the practical gap as modest.
+On test, the paired LR$-$HistGB cost gap at ratio~$10$ includes zero (no statistically significant difference under this analysis); at ratio~$100$ HistGB is lower by $0.00634$ with a 95\% bootstrap interval that excludes zero, but with only $95$ test frauds we still treat the practical gap as modest.
 \end{abstract}
 
 \section{Introduction}
@@ -101,7 +101,7 @@ Corresponding OOF AP for the revised no-repair HistGB is $\approx 0.82$, in line
 \paragraph{CV selection.}
 CV cost selects \textbf{cv\_tau} for both models at both ratios (Table~\ref{tab:cvpick}).
 Those locked picks---not test argmins---are the headline model comparison.
-At $r{=}100$, HistGB formula $\tau^{\star}$ has a slightly lower \emph{observed} test cost than CV-selected $\tau$ ($0.0291$ vs.\ $0.0301$); we still report the CV pick because selection never used test labels.
+At $r{=}100$, HistGB formula $\tau^{\star}$ has a slightly lower \emph{observed} test cost than CV-selected $\tau$ ($0.0291$ vs.\ $0.0301$); we retain the CV-selected repair because the final selection criterion used only training-set cross-validation, not test-set cost.
 
 \begin{table}[t]
 \centering
@@ -168,10 +168,12 @@ LR at $0.5$ costs $0.0072$ ($r{=}10$) and $0.0707$ ($r{=}100$), well below alway
 Moving to OOF cv\_tau cuts LR cost by $0.0033$ $[0.0020,0.0047]$ at $r{=}10$ and $0.034$ $[0.020,0.048]$ at $r{=}100$ (paired vs.\ no repair; both exclude zero).
 
 \paragraph{Model comparison (CV picks only).}
-At $r{=}10$, paired LR$-$HistGB cost is $+0.00028$ $[-0.00032,+0.00088]$: the interval includes zero, so we do not claim a statistically significant difference (Figure~\ref{fig:diff}).
-At $r{=}100$, the paired difference is $+0.0062$ $[+0.00086,+0.0134]$ (LR higher cost), so HistGB's CV pick is statistically lower on this test draw---but the gap is about $0.0062$ per transaction, i.e.\ $\approx 352$ total cost units on $56{,}746$ rows (about $3.5$ missed-fraud equivalents at $c_{\mathrm{FN}}{=}100$ among $95$ test frauds; the gap may mix FP and FN changes), so we do not over-claim a large operational win.
+At $r{=}10$, the observed paired LR$-$HistGB cost difference is $+0.00028$ with bootstrap 95\% CI $[-0.00032,+0.00088]$: the interval includes zero, so we do not claim a statistically significant difference (Figure~\ref{fig:diff}).
+At $r{=}100$, the observed difference is $+0.00634$ $[+0.00086,+0.0134]$ (LR higher cost; Table~\ref{tab:cm}: total costs $2070$ vs.\ $1710$), so HistGB's CV pick is statistically lower on this test draw---a gap of $360$ total cost units on $56{,}746$ rows ($\approx 3.6$ missed-fraud equivalents at $c_{\mathrm{FN}}{=}100$, or a $17.4\%$ relative reduction vs.\ LR; the gap mixes FP and FN changes), so we do not over-claim a large operational win.
+Reported intervals are percentile bootstrap CIs from the same saved predictions; centers are observed point estimates, not bootstrap means.
 AP favors HistGB no-repair/threshold scores ($0.813$) over LR ($0.690$); class-weighted HistGB is no longer the CV pick once no-repair boosting is fit with the expanded grid.
-Figure~\ref{fig:cost} summarizes test cost/AP; Figure~\ref{fig:cal} shows OOF reliability (low Brier; rare-event mass near the origin, hence the log-log panel).
+Figure~\ref{fig:cost} summarizes test cost/AP; Figure~\ref{fig:cal} shows OOF reliability.
+Absolute Brier scores are low partly because fraud is rare: a constant-$\pi$ baseline on the training set has Brier $\pi(1-\pi)\approx 0.00166$, so LR ($0.00069$) and HistGB ($0.00044$) improve on that baseline by about $59\%$ and $74\%$ respectively (better probability accuracy overall, not calibration alone).
 
 \paragraph{Early-draft HistGB AP.}
 With $\texttt{learning\_rate}\in\{0.05,0.1\}$ and $\texttt{max\_iter}\le 200$, no-repair HistGB underfit the rare class (CV AP as low as $0.33$); the slower schedule recovers test AP $0.813$ (OOF AP $\approx 0.82$) on the rescored partition.
@@ -187,7 +189,7 @@ With $\texttt{learning\_rate}\in\{0.05,0.1\}$ and $\texttt{max\_iter}\le 200$, n
 \label{fig:cal}
 \vspace{0.6em}
 \includegraphics[width=0.58\linewidth]{figures/fig_paired_diffs.png}
-\caption{Paired bootstrap differences for CV-selected repairs (LR$-$HistGB). The $r{=}10$ interval covers zero (no statistically significant difference); the $r{=}100$ interval excludes zero.}
+\caption{Observed paired cost differences for CV-selected repairs (LR$-$HistGB) with 95\% bootstrap CIs. The $r{=}10$ interval covers zero; the $r{=}100$ interval excludes zero.}
 \label{fig:diff}
 \end{figure}
 
@@ -273,6 +275,7 @@ B.~Zadrozny and C.~Elkan.
 
 \section*{Reproducibility}
 Code: \url{https://github.com/Urav-Dalal/ESE5420_Final_Project}; run \texttt{python experiments\_draft.py}.
-Split, CV folds, undersampling, and bootstrap use seed~$42$; $B{=}1000$; 5 stratified folds; threshold grid as in Methods (\texttt{scikit-learn}/\texttt{numpy}/\texttt{pandas}/\texttt{matplotlib}).
+Split, CV folds, undersampling, and bootstrap use seed~$42$; $B{=}1000$; 5 stratified folds; threshold grid as in Methods.
+Environment used for the reported run: Python~3.13.0, \texttt{scikit-learn}~1.7.2, \texttt{numpy}~2.3.4, \texttt{pandas}~2.3.3, \texttt{matplotlib}~3.10.7.
 
 \end{document}
