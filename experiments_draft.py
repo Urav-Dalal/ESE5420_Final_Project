@@ -774,12 +774,13 @@ def make_cost_ap_figure(boot, naive, selected):
     ax.set_xticks(positions)
     ax.set_xticklabels(
         ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
-        fontsize=8,
+        fontsize=10,
         rotation=15,
     )
-    ax.set_ylabel("Expected cost per transaction")
-    ax.set_title("Test cost with 95% bootstrap CIs\n(★ = CV-selected repair)")
-    ax.legend(fontsize=7, ncol=2, loc="upper left")
+    ax.set_ylabel("Expected cost per transaction", fontsize=11)
+    ax.set_title("Test cost with 95% bootstrap CIs\n(★ = CV-selected repair)", fontsize=12)
+    ax.tick_params(axis="y", labelsize=9)
+    ax.legend(fontsize=9, ncol=2, loc="upper left")
     ax.grid(axis="y", linestyle=":", alpha=0.5)
     ax.set_yscale("log")
 
@@ -807,13 +808,14 @@ def make_cost_ap_figure(boot, naive, selected):
     ax.set_xticks(ap_x)
     ax.set_xticklabels(
         ["no repair", "formula τ*", "CV τ (OOF)", "class wt", "undersample"],
-        fontsize=8,
+        fontsize=10,
         rotation=15,
     )
-    ax.set_ylabel("Average Precision")
+    ax.set_ylabel("Average Precision", fontsize=11)
     ax.set_ylim(0, 1.05)
-    ax.set_title("Test AP (secondary)\nthreshold moves share scores")
-    ax.legend(fontsize=8)
+    ax.set_title("Test AP (secondary)\nthreshold moves share scores", fontsize=12)
+    ax.tick_params(axis="y", labelsize=9)
+    ax.legend(fontsize=10)
     ax.grid(axis="y", linestyle=":", alpha=0.5)
 
     fig.tight_layout()

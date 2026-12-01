@@ -38,9 +38,10 @@
 \begin{abstract}
 Credit-card fraud is rare ($\approx 0.17\%$ of transactions), so ranking metrics can hide whether a repair reduces decision cost.
 We ask which of no repair, a Bayes (formula) threshold, a cost-minimizing threshold chosen on out-of-fold predictions, class weighting, or random undersampling yields the lowest expected cost at $c_{\mathrm{FN}}/c_{\mathrm{FP}}\in\{10,100\}$ for logistic regression and histogram gradient boosting on this OpenML extract.
-Repairs and thresholds are selected by cross-validated cost on the training set; headline comparisons use that locked choice on the held-out test set.
-Relative to our early draft, thresholds are no longer chosen in-sample and winners are no longer picked by test cost; the same test partition is then rescored under this protocol (so it is not a fully untouched holdout).
-We report paired stratified bootstrap intervals for costs and for cost differences.
+Repairs and thresholds are selected using training-set cross-validation, with cost-minimizing thresholds determined from out-of-fold predictions.
+Headline comparisons use the CV-selected repairs on the held-out test partition.
+Because this partition was examined during preliminary experiments, it was rescored under the final evaluation protocol and is not a fully untouched holdout.
+We report paired stratified bootstrap confidence intervals for costs and cost differences.
 Cross-validation selects an out-of-fold cost-minimizing threshold for both models at both ratios.
 On test, the paired LR$-$HistGB cost gap at ratio~$10$ includes zero (no statistically significant difference under this analysis); at ratio~$100$ HistGB is lower by $0.00634$ with a 95\% bootstrap interval that excludes zero, but with only $95$ test frauds we still treat the practical gap as modest.
 \end{abstract}
@@ -55,12 +56,12 @@ Expected cost
 changes when the cut moves.
 We freeze $c_{\mathrm{FN}}/c_{\mathrm{FP}}\in\{10,100\}$ with $c_{\mathrm{FP}}=1$ and compare five unstacked repairs for logistic regression (course baseline) and \texttt{HistGradientBoostingClassifier}.
 
-\paragraph{Protocol corrections.}
-(i)~Cost-minimizing thresholds are chosen on \emph{out-of-fold} training predictions, not in-sample scores (in-sample boosting cuts were overfit in the early draft).
+\paragraph{Evaluation protocol.}
+(i)~Cost-minimizing thresholds are chosen on \emph{out-of-fold} training predictions, not in-sample scores.
 (ii)~Each model's headline repair is chosen by \emph{CV cost}, then that single pick is reported on test---no test-set model selection.
 (iii)~We report paired cost-difference intervals, not only separate intervals.
-(iv)~We expanded the HistGB grid after diagnosing weak no-repair AP as a fitting issue (too-large learning rate / too-few iterations).
-(v)~The same test partition is rescored under this corrected protocol; because it was examined in preliminary runs, the final evaluation is not a completely untouched holdout.
+(iv)~HistGB hyperparameters are selected over a grid that includes slower learning rates and longer schedules, because a narrower grid yielded weak no-repair AP.
+(v)~The same test partition is rescored under this evaluation protocol; because it was examined in preliminary experiments, the final evaluation is not a completely untouched holdout.
 
 \section{Related work}
 Imbalance remedies include resampling, class weights, and threshold moving~\cite{he2009learning,japkowicz2002class,krawczyk2016learning,drummond2003c4}; SMOTE~\cite{chawla2002smote} is omitted by design.
@@ -93,10 +94,10 @@ We report percentile intervals for costs and for paired differences $A{-}B$; an 
 
 \section{Results}
 Selected hyperparameters (validation AP): logistic no-repair $C{=}1$; balanced $C{=}1000$; undersampled $C{=}0.001$.
-HistGB no-repair: $(\texttt{depth},\texttt{lr},\texttt{iter})=(\texttt{None},0.01,400)$---this slower schedule raises no-repair test AP from the early draft's $0.55$ to $0.813$ on the same test partition (Table~\ref{tab:main}), consistent with under-fitting under the earlier grid rather than an inherent limit of boosting.
+HistGB no-repair: $(\texttt{depth},\texttt{lr},\texttt{iter})=(\texttt{None},0.01,400)$---this slower schedule yields no-repair test AP $0.813$ on the held-out partition (Table~\ref{tab:main}), versus $0.55$ under a narrower initial grid with larger learning rates and fewer iterations.
 HistGB balanced: $(6,0.05,200)$; undersampled: $(\texttt{None},0.1,400)$.
-OOF-chosen thresholds: LR $\tau_{10}{\approx}0.036$, $\tau_{100}{\approx}0.012$; HistGB $\tau_{10}{\approx}0.036$, $\tau_{100}{\approx}0.0041$ (no longer the extreme $0.0026$ in-sample cut).
-Corresponding OOF AP for the revised no-repair HistGB is $\approx 0.82$, in line with the rescored test AP.
+OOF-chosen thresholds: LR $\tau_{10}{\approx}0.036$, $\tau_{100}{\approx}0.012$; HistGB $\tau_{10}{\approx}0.036$, $\tau_{100}{\approx}0.0041$.
+Corresponding OOF AP for no-repair HistGB is $\approx 0.82$, in line with the test AP.
 
 \paragraph{CV selection.}
 CV cost selects \textbf{cv\_tau} for both models at both ratios (Table~\ref{tab:cvpick}).
@@ -175,8 +176,9 @@ AP favors HistGB no-repair/threshold scores ($0.813$) over LR ($0.690$); class-w
 Figure~\ref{fig:cost} summarizes test cost/AP; Figure~\ref{fig:cal} shows OOF reliability.
 Absolute Brier scores are low partly because fraud is rare: a constant-$\pi$ baseline on the training set has Brier $\pi(1-\pi)\approx 0.00166$, so LR ($0.00069$) and HistGB ($0.00044$) improve on that baseline by about $59\%$ and $74\%$ respectively (better probability accuracy overall, not calibration alone).
 
-\paragraph{Early-draft HistGB AP.}
-With $\texttt{learning\_rate}\in\{0.05,0.1\}$ and $\texttt{max\_iter}\le 200$, no-repair HistGB underfit the rare class (CV AP as low as $0.33$); the slower schedule recovers test AP $0.813$ (OOF AP $\approx 0.82$) on the rescored partition.
+\paragraph{Effect of hyperparameter tuning.}
+With $\texttt{learning\_rate}\in\{0.05,0.1\}$ and $\texttt{max\_iter}\le 200$, no-repair HistGB exhibited weak rare-class predictive performance (CV AP as low as $0.33$).
+Expanding the grid to include a slower schedule ($\texttt{lr}{=}0.01$, $400$ iterations, unlimited depth) improved test AP to $0.813$ and OOF AP to $\approx 0.82$, suggesting that the initial deficit was due to hyperparameter configuration rather than an inherent limit of gradient boosting.
 
 \begin{figure}[t]
 \centering
@@ -202,9 +204,9 @@ We study one dataset, two classifiers, two ratios, five repairs, and one split--
 We do not stack weights with a retuned threshold; this is not a deployed fraud system.
 
 \section{Conclusion}
-Under the corrected protocol---OOF thresholds, CV-based repair selection, rescored test---among the evaluated repairs, a cost-minimizing OOF threshold achieved the lowest CV cost for both classifiers and both ratios on this dataset, with large paired gains versus the course baseline at $0.5$.
+Under the evaluation protocol---OOF thresholds, CV-based repair selection, and a rescored test partition---among the evaluated repairs, a cost-minimizing OOF threshold achieved the lowest CV cost for both classifiers and both ratios on this dataset, with large paired gains versus the course baseline at $0.5$.
 On the shared headline metric (expected cost of the CV-selected repair), LR and HistGB show no statistically significant difference at ratio~$10$; at ratio~$100$ HistGB is lower on the paired interval, with a modest absolute gap.
-AP alone still cannot separate threshold moves, but it does expose fitting failures: poorly tuned no-repair boosting looked far worse than logistic regression until the grid included slower schedules.
+AP alone still cannot separate threshold moves, but it does expose fitting failures: under a narrower HistGB grid, no-repair boosting looked far worse than logistic regression until slower schedules were included.
 
 \begin{ack}
 We used AI coding assistants (Cursor) to help draft and debug analysis code, regenerate figures, and edit \LaTeX.
