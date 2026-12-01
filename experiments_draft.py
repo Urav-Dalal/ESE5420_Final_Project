@@ -810,7 +810,7 @@ def make_calibration_figure(y_train, oof_lr, oof_hgb, calib):
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.4), dpi=160)
     for ax, strategy, title in [
         (axes[0], "quantile", "Quantile bins"),
-        (axes[1], "uniform", "Uniform bins (log-x)"),
+        (axes[1], "uniform", "Uniform bins (log-log)"),
     ]:
         for name, proba, color, key in [
             ("LR no-repair", oof_lr, "#4C72B0", "logistic_regression"),

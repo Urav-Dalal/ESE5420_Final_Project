@@ -28,12 +28,12 @@
 
 \begin{abstract}
 Credit-card fraud is rare ($\approx 0.17\%$ of transactions), so ranking metrics can hide whether a repair reduces decision cost.
-We ask which of no repair, a Bayes (formula) threshold, a cost-minimizing threshold chosen on out-of-fold predictions, class weighting, or random undersampling yields the lowest expected cost at $c_{\mathrm{FN}}/c_{\mathrm{FP}}\in\{10,100\}$ for logistic regression and histogram gradient boosting, on a test set used once.
-Repairs are selected by cross-validated cost on the training half; the held-out test set is then scored once under that locked choice.
-Relative to our early draft, thresholds are no longer chosen in-sample, winners are no longer picked by test cost, and the test set is \textbf{rescored} under this protocol.
+We ask which of no repair, a Bayes (formula) threshold, a cost-minimizing threshold chosen on out-of-fold predictions, class weighting, or random undersampling yields the lowest expected cost at $c_{\mathrm{FN}}/c_{\mathrm{FP}}\in\{10,100\}$ for logistic regression and histogram gradient boosting on this OpenML extract.
+Repairs and thresholds are selected by cross-validated cost on the training set; headline comparisons use that locked choice on the held-out test set.
+Relative to our early draft, thresholds are no longer chosen in-sample and winners are no longer picked by test cost; the same test partition is then \textbf{rescored} under this protocol (so it is not a fully untouched holdout).
 We report paired stratified bootstrap intervals for costs and for cost differences.
 Cross-validation selects an out-of-fold cost-minimizing threshold for both models at both ratios.
-On test, the paired LR$-$HistGB cost gap at ratio~$10$ covers zero (a tie); at ratio~$100$ HistGB is lower by about $0.006$ with a 95\% interval that excludes zero, but with only $95$ test frauds we still treat the practical gap as modest.
+On test, the paired LR$-$HistGB cost gap at ratio~$10$ includes zero (no statistically significant difference under this analysis); at ratio~$100$ HistGB is lower by about $0.0062$ with a 95\% interval that excludes zero, but with only $95$ test frauds we still treat the practical gap as modest.
 \end{abstract}
 
 \section{Introduction}
@@ -51,11 +51,10 @@ We freeze $c_{\mathrm{FN}}/c_{\mathrm{FP}}\in\{10,100\}$ with $c_{\mathrm{FP}}=1
 (ii)~Each model's headline repair is chosen by \emph{CV cost}, then that single pick is reported on test---no test-set model selection.
 (iii)~We report paired cost-difference intervals, not only separate intervals.
 (iv)~We expanded the HistGB grid after diagnosing weak no-repair AP as a fitting issue (too-large learning rate / too-few iterations).
-(v)~The test set is rescored under this corrected protocol.
+(v)~The same test partition is rescored under this corrected protocol; because it was examined in preliminary runs, the final evaluation is not a completely untouched holdout.
 
 \section{Related work}
-Imbalance remedies include resampling, class weights, and threshold moving~\cite{he2009learning,japkowicz2002class,krawczyk2016learning}.
-Undersampling is simple but discards majority data~\cite{drummond2003c4}; SMOTE~\cite{chawla2002smote} is omitted by design.
+Imbalance remedies include resampling, class weights, and threshold moving~\cite{he2009learning,japkowicz2002class,krawczyk2016learning,drummond2003c4}; SMOTE~\cite{chawla2002smote} is omitted by design.
 With calibrated probabilities, the Bayes cut is $\tau^{\star}=c_{\mathrm{FP}}/(c_{\mathrm{FP}}+c_{\mathrm{FN}})$~\cite{elkan2001foundations,provost2001robust}; miscalibration favors validation-chosen cuts~\cite{zadrozny2001learning,niculescu2005predicting}.
 AP is standard for rare-event ranking~\cite{davis2006relationship,saito2015precision} but cannot separate threshold repairs.
 Gradient boosting is strong on tabular data~\cite{friedman2001greedy,ke2017lightgbm}; the ULB/OpenML fraud extract is a common benchmark where accuracy is misleading~\cite{dal2015credit}.
@@ -68,31 +67,36 @@ Stratified $80/20$ split, seed~$42$: train $n{=}226{,}980$ ($378$ frauds); test 
 \section{Methods}
 \paragraph{Course baseline.}
 L2 logistic regression, no repair, threshold $0.5$, with in-fold \texttt{StandardScaler}.
-$C\in\{10^{-3},\ldots,10^{3}\}$ is tuned by mean stratified 5-fold validation AP on the training half.
+$C\in\{10^{-3},\ldots,10^{3}\}$ is tuned by mean stratified 5-fold validation AP on the training set.
 Always-legitimate cost $r\cdot\pi$ is reported beside it.
 
 \paragraph{Comparisons.}
 For logistic regression and HistGB we evaluate, unstacked: no repair ($0.5$); formula $\tau^{\star}=1/(1+r)$; CV-chosen $\tau$ minimizing expected cost on \emph{out-of-fold} training probabilities; \texttt{class\_weight='balanced'} at $0.5$; random $1{:}1$ undersampling at $0.5$.
 HistGB is tuned over $\texttt{max\_depth}\in\{3,6,\texttt{None}\}$, $\texttt{learning\_rate}\in\{0.01,0.05,0.1\}$, $\texttt{max\_iter}\in\{200,400\}$ by mean validation AP.
+Threshold search uses a fixed grid: $\{0.5\}$, the two formula cuts, and $40$ geometrically spaced values in $[10^{-4},0.5]$.
+Random undersampling is applied only inside each training fold (and on the full training set for the final refit), never before the CV split.
 
 \paragraph{Selection and evaluation.}
-For each model and ratio, the repair with lowest mean training CV cost is locked; models are refit on the full training set; the locked repair is scored once on test.
-Error bars use $B{=}1000$ paired stratified bootstraps (resample frauds and non-frauds separately; same indices for every method).
-We report percentile intervals for costs and for paired differences $A{-}B$; an interval covering $0$ is a tie.
+For each model and ratio, the repair with lowest mean training CV cost is locked; models are refit on the full training set; the locked repair is scored on test for headline comparisons.
+For descriptive completeness, Table~\ref{tab:main} also reports test metrics for every repair; those non-selected rows are \emph{not} used for model or repair selection.
+Error bars use $B{=}1000$ paired stratified bootstraps (seed~$42$; resample frauds and non-frauds separately; same indices for every method).
+We report percentile intervals for costs and for paired differences $A{-}B$; an interval covering $0$ means there is insufficient evidence of a difference under this analysis, not that the models are equivalent.
 
 \section{Results}
 Selected hyperparameters (validation AP): logistic no-repair $C{=}1$; balanced $C{=}1000$; undersampled $C{=}0.001$.
-HistGB no-repair: $(\texttt{depth},\texttt{lr},\texttt{iter})=(\texttt{None},0.01,400)$---this slower schedule raises OOF AP from the early draft's $0.55$ test AP to $0.81$ (Table~\ref{tab:main}), confirming a fitting problem rather than an inherent limit of boosting.
+HistGB no-repair: $(\texttt{depth},\texttt{lr},\texttt{iter})=(\texttt{None},0.01,400)$---this slower schedule raises no-repair test AP from the early draft's $0.55$ to $0.813$ on the same test partition (Table~\ref{tab:main}), consistent with under-fitting under the earlier grid rather than an inherent limit of boosting.
 HistGB balanced: $(6,0.05,200)$; undersampled: $(\texttt{None},0.1,400)$.
 OOF-chosen thresholds: LR $\tau_{10}{\approx}0.036$, $\tau_{100}{\approx}0.012$; HistGB $\tau_{10}{\approx}0.036$, $\tau_{100}{\approx}0.0041$ (no longer the extreme $0.0026$ in-sample cut).
+Corresponding OOF AP for the revised no-repair HistGB is $\approx 0.82$, in line with the rescored test AP.
 
 \paragraph{CV selection.}
 CV cost selects \textbf{cv\_tau} for both models at both ratios (Table~\ref{tab:cvpick}).
 Those locked picks---not test argmins---are the headline model comparison.
+At $r{=}100$, HistGB formula $\tau^{\star}$ has a slightly lower \emph{observed} test cost than CV-selected $\tau$ ($0.0291$ vs.\ $0.0301$); we still report the CV pick because selection never used test labels.
 
 \begin{table}[t]
 \centering
-\caption{Repair chosen by mean CV cost (training half only), then reported on test.}
+\caption{Repair chosen by mean CV cost (training set only), then reported on test. Test costs are point estimates from the same saved run as Table~\ref{tab:main}.}
 \label{tab:cvpick}
 \small
 \begin{tabular}{llccc}
@@ -109,7 +113,7 @@ $100$ & HistGB & cv\_tau ($\tau{\approx}0.0041$) & $0.0256$ & $0.0301$ \\
 
 \begin{table*}[t]
 \centering
-\caption{Test expected cost and AP with paired stratified bootstrap 95\% intervals ($B{=}1000$). Stars mark the CV-selected repair. Always-legitimate costs: $0.0167$ ($r{=}10$), $0.167$ ($r{=}100$).}
+\caption{Test expected cost point estimates with paired stratified bootstrap 95\% intervals, and AP point estimates ($B{=}1000$). Stars mark the CV-selected repair. All repairs are shown for descriptive comparison; only starred rows enter the headline model comparison. Always-legitimate costs: $0.0167$ ($r{=}10$), $0.167$ ($r{=}100$).}
 \label{tab:main}
 \setlength{\tabcolsep}{2.5pt}
 \small
@@ -117,65 +121,83 @@ $100$ & HistGB & cv\_tau ($\tau{\approx}0.0041$) & $0.0256$ & $0.0301$ \\
 \toprule
 Model & Strategy & Cost $r{=}10$ & Cost $r{=}100$ & AP \\
 \midrule
-LR & no repair ($0.5$) & $0.0072$ $[0.0056,0.0089]$ & $0.0708$ $[0.0547,0.0882]$ & $0.693$ \\
-LR & formula $\tau^{\star}$ & $0.0047$ $[0.0033,0.0062]$ & $0.0369$ $[0.0244,0.0494]$ & $0.693$ \\
-LR & cv\_tau (OOF)$^{\star}$ & $0.0039$ $[0.0027,0.0053]$ & $0.0364$ $[0.0242,0.0488]$ & $0.693$ \\
-LR & class weight & $0.0272$ $[0.0255,0.0289]$ & $0.0463$ $[0.0354,0.0575]$ & $0.678$ \\
-LR & undersample & $0.0044$ $[0.0031,0.0059]$ & $0.0426$ $[0.0284,0.0566]$ & $0.698$ \\
+LR & no repair ($0.5$) & $0.0072$ $[0.0056,0.0089]$ & $0.0707$ $[0.0547,0.0882]$ & $0.690$ \\
+LR & formula $\tau^{\star}$ & $0.0047$ $[0.0033,0.0062]$ & $0.0369$ $[0.0244,0.0494]$ & $0.690$ \\
+LR & cv\_tau (OOF)$^{\star}$ & $0.0039$ $[0.0026,0.0052]$ & $0.0365$ $[0.0240,0.0490]$ & $0.690$ \\
+LR & class weight & $0.0272$ $[0.0255,0.0289]$ & $0.0462$ $[0.0355,0.0575]$ & $0.675$ \\
+LR & undersample & $0.0044$ $[0.0030,0.0059]$ & $0.0425$ $[0.0284,0.0566]$ & $0.695$ \\
 \midrule
-HistGB & no repair ($0.5$) & $0.0054$ $[0.0039,0.0069]$ & $0.0529$ $[0.0374,0.0688]$ & $0.813$ \\
-HistGB & formula $\tau^{\star}$ & $0.0042$ $[0.0029,0.0056]$ & $0.0291$ $[0.0178,0.0413]$ & $0.813$ \\
-HistGB & cv\_tau (OOF)$^{\star}$ & $0.0037$ $[0.0025,0.0050]$ & $0.0302$ $[0.0189,0.0424]$ & $0.813$ \\
-HistGB & class weight & $0.0064$ $[0.0051,0.0078]$ & $0.0318$ $[0.0193,0.0446]$ & $0.721$ \\
-HistGB & undersample & $0.0308$ $[0.0291,0.0325]$ & $0.0498$ $[0.0380,0.0620]$ & $0.668$ \\
+HistGB & no repair ($0.5$) & $0.0054$ $[0.0039,0.0070]$ & $0.0529$ $[0.0388,0.0688]$ & $0.813$ \\
+HistGB & formula $\tau^{\star}$ & $0.0042$ $[0.0028,0.0057]$ & $0.0291$ $[0.0168,0.0429]$ & $0.813$ \\
+HistGB & cv\_tau (OOF)$^{\star}$ & $0.0037$ $[0.0024,0.0051]$ & $0.0301$ $[0.0181,0.0439]$ & $0.813$ \\
+HistGB & class weight & $0.0064$ $[0.0051,0.0078]$ & $0.0318$ $[0.0193,0.0446]$ & $0.718$ \\
+HistGB & undersample & $0.0308$ $[0.0290,0.0326]$ & $0.0498$ $[0.0388,0.0612]$ & $0.668$ \\
 \bottomrule
 \end{tabular}
 \end{table*}
 
+\begin{table}[t]
+\centering
+\caption{Confusion counts for CV-selected repairs ($n{=}56{,}746$; $95$ frauds). Cost $=({\mathrm{FP}}+r\cdot{\mathrm{FN}})/n$.}
+\label{tab:cm}
+\small
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{llcccccc}
+\toprule
+Model & $r$ & $\tau$ & TP & FP & TN & FN & Cost \\
+\midrule
+LR & $10$ & $0.036$ & $75$ & $24$ & $56{,}627$ & $20$ & $0.00395$ \\
+HistGB & $10$ & $0.036$ & $76$ & $18$ & $56{,}633$ & $19$ & $0.00367$ \\
+LR & $100$ & $0.012$ & $75$ & $70$ & $56{,}581$ & $20$ & $0.0365$ \\
+HistGB & $100$ & $0.0041$ & $79$ & $110$ & $56{,}541$ & $16$ & $0.0301$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 \begin{figure}[t]
 \centering
-\includegraphics[width=\linewidth]{figures/fig_cost_ap.png}
-\caption{Test expected cost (log scale; left) and AP (right) with 95\% bootstrap CIs. Black stars mark CV-selected repairs. Always-legitimate baselines are horizontal references.}
+\includegraphics[width=0.98\linewidth]{figures/fig_cost_ap.png}
+\caption{Test expected cost (log scale; left) and AP (right) with 95\% bootstrap CIs. Stars mark CV-selected repairs.}
 \label{fig:cost}
 \end{figure}
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=\linewidth]{figures/fig_calibration.png}
-\caption{Out-of-fold reliability for no-repair models. Right panel uses log axes so mass near the origin is visible.}
+\includegraphics[width=0.98\linewidth]{figures/fig_calibration.png}
+\caption{OOF reliability for no-repair models. Right: log-log axes. OOF Brier: LR $0.00069$, HistGB $0.00044$.}
 \label{fig:cal}
 \end{figure}
 
 \begin{figure}[t]
 \centering
-\includegraphics[width=0.85\linewidth]{figures/fig_paired_diffs.png}
-\caption{Paired bootstrap differences for CV-selected repairs: LR cost minus HistGB cost. Intervals covering zero are ties.}
+\includegraphics[width=0.78\linewidth]{figures/fig_paired_diffs.png}
+\caption{Paired bootstrap differences for CV-selected repairs (LR$-$HistGB). Interval covering zero: no statistically significant difference under this analysis.}
 \label{fig:diff}
 \end{figure}
 
 \paragraph{Baseline.}
-LR at $0.5$ costs $0.0072$ ($r{=}10$) and $0.0708$ ($r{=}100$), well below always-legitimate $0.0167$ and $0.167$.
+LR at $0.5$ costs $0.0072$ ($r{=}10$) and $0.0707$ ($r{=}100$), well below always-legitimate $0.0167$ and $0.167$.
 Moving to OOF cv\_tau cuts LR cost by $0.0033$ $[0.0020,0.0047]$ at $r{=}10$ and $0.034$ $[0.020,0.048]$ at $r{=}100$ (paired vs.\ no repair; both exclude zero).
 
 \paragraph{Model comparison (CV picks only).}
-At $r{=}10$, paired LR$-$HistGB cost is $+0.00028$ $[-0.00032,+0.00088]$: a \textbf{tie}.
-At $r{=}100$, the paired difference is $+0.0062$ $[+0.00086,+0.0134]$ (LR higher cost), so HistGB's CV pick is statistically lower on this test draw---but the gap is about $0.0062$ per transaction, i.e.\ $\approx 352$ total cost units on $56{,}746$ rows (about $3.5$ missed-fraud equivalents at $c_{\mathrm{FN}}{=}100$ among $95$ test frauds), so we do not over-claim a large operational win.
-AP favors HistGB no-repair/threshold scores ($0.813$) over LR ($0.693$); class-weighted HistGB is no longer the CV pick once no-repair boosting is fit properly.
+At $r{=}10$, paired LR$-$HistGB cost is $+0.00028$ $[-0.00032,+0.00088]$: the interval includes zero, so we do not claim a statistically significant difference.
+At $r{=}100$, the paired difference is $+0.0062$ $[+0.00086,+0.0134]$ (LR higher cost), so HistGB's CV pick is statistically lower on this test draw---but the gap is about $0.0062$ per transaction, i.e.\ $\approx 352$ total cost units on $56{,}746$ rows (about $3.5$ missed-fraud equivalents at $c_{\mathrm{FN}}{=}100$ among $95$ test frauds; the gap may mix FP and FN changes), so we do not over-claim a large operational win.
+AP favors HistGB no-repair/threshold scores ($0.813$) over LR ($0.690$); class-weighted HistGB is no longer the CV pick once no-repair boosting is fit with the expanded grid.
 
-\paragraph{Why early-draft HistGB AP was $0.55$.}
-With $\texttt{learning\_rate}\in\{0.05,0.1\}$ and $\texttt{max\_iter}\le 200$, no-repair HistGB underfit the rare class (CV AP as low as $0.33$).
-A slower schedule ($\texttt{lr}{=}0.01$, $400$ iterations, unlimited depth) recovers CV/OOF AP $\approx 0.82$ and test AP $0.81$.
+\paragraph{Calibration and the early-draft $0.55$ AP.}
+Figure~\ref{fig:cal} shows OOF reliability for the no-repair fits (low Brier; rare-event mass near the origin, hence the log-log panel).
+With $\texttt{learning\_rate}\in\{0.05,0.1\}$ and $\texttt{max\_iter}\le 200$, no-repair HistGB underfit the rare class (CV AP as low as $0.33$); the slower schedule recovers test AP $0.813$ (OOF AP $\approx 0.82$) on the rescored partition.
 
 \section{Limitations}
-Cost ratios are hypothetical.
-OOF threshold selection still uses training labels, so CV ranking of threshold repairs is slightly optimistic versus a fully nested protocol; the locked test evaluation remains honest.
-With $95$ test frauds, intervals are wide.
-We do not stack weights with a retuned threshold.
-This is not a deployed fraud system.
+Cost ratios are hypothetical; with $95$ test frauds, intervals are wide.
+OOF threshold selection still uses training labels, so CV ranking of threshold repairs is \emph{potentially} optimistic versus a nested protocol.
+Because the same test set was examined in preliminary runs, final numbers are not a fully untouched holdout.
+We study one dataset, two classifiers, two ratios, five repairs, and one split---conclusions do not generalize beyond this setting.
+We do not stack weights with a retuned threshold; this is not a deployed fraud system.
 
 \section{Conclusion}
-Under the corrected protocol---OOF thresholds, CV-based repair selection, rescored test---both models prefer a cost-minimizing threshold over no repair, with large paired gains versus the course baseline at $0.5$.
-On the shared headline metric (expected cost of the CV-selected repair), LR and HistGB are tied at ratio~$10$; at ratio~$100$ HistGB is lower on the paired interval, with a modest absolute gap.
+Under the corrected protocol---OOF thresholds, CV-based repair selection, rescored test---among the evaluated repairs, a cost-minimizing OOF threshold achieved the lowest CV cost for both classifiers and both ratios on this dataset, with large paired gains versus the course baseline at $0.5$.
+On the shared headline metric (expected cost of the CV-selected repair), LR and HistGB show no statistically significant difference at ratio~$10$; at ratio~$100$ HistGB is lower on the paired interval, with a modest absolute gap.
 AP alone still cannot separate threshold moves, but it does expose fitting failures: poorly tuned no-repair boosting looked far worse than logistic regression until the grid included slower schedules.
 
 \begin{ack}
@@ -207,7 +229,7 @@ C.~Elkan.
 \newblock In \emph{IJCAI}, 2001.
 \bibitem{friedman2001greedy}
 J.~H. Friedman.
-\newblock Greedy function approximation: A gradient boosting machine.
+\newblock Greedy function approximation: a gradient boosting machine.
 \newblock \emph{Annals of Statistics}, 2001.
 \bibitem{he2009learning}
 H.~He and E.~A. Garcia.
@@ -215,7 +237,7 @@ H.~He and E.~A. Garcia.
 \newblock \emph{IEEE TKDE}, 2009.
 \bibitem{japkowicz2002class}
 N.~Japkowicz and S.~Stephen.
-\newblock The class imbalance problem: A systematic study.
+\newblock The class imbalance problem: a systematic study.
 \newblock \emph{Intelligent Data Analysis}, 2002.
 \bibitem{ke2017lightgbm}
 G.~Ke et~al.
@@ -223,7 +245,7 @@ G.~Ke et~al.
 \newblock In \emph{NeurIPS}, 2017.
 \bibitem{krawczyk2016learning}
 B.~Krawczyk.
-\newblock Learning from imbalanced data: Open challenges and future directions.
+\newblock Learning from imbalanced data: open challenges and future directions.
 \newblock \emph{Progress in Artificial Intelligence}, 2016.
 \bibitem{niculescu2005predicting}
 A.~Niculescu-Mizil and R.~Caruana.
@@ -245,7 +267,7 @@ B.~Zadrozny and C.~Elkan.
 }
 
 \section*{Reproducibility}
-Code: \url{https://github.com/Urav-Dalal/ESE5420_Final_Project}.
-Run \texttt{python experiments\_draft.py} from the repo root (writes \texttt{results/}, including paired-difference tables).
+Code: \url{https://github.com/Urav-Dalal/ESE5420_Final_Project}; run \texttt{python experiments\_draft.py}.
+Split, CV folds, undersampling, and bootstrap use seed~$42$; $B{=}1000$; 5 stratified folds; threshold grid as in Methods (\texttt{scikit-learn}/\texttt{numpy}/\texttt{pandas}/\texttt{matplotlib}).
 
 \end{document}
